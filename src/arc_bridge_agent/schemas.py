@@ -293,8 +293,8 @@ class SettlementPlan(BaseModel):
     duration_weeks: int = 8
     start_date: datetime | None = None
     end_date: datetime | None = None
-    transaction_purposes: list[str] | list[TransactionPurposeState] = Field(default_factory=list)
-    timeline: list[dict[str, Any]] | list[SettlementTimelineItem] = Field(default_factory=list)
+    transaction_purposes: list[TransactionPurposeState] = Field(default_factory=list)
+    timeline: list[SettlementTimelineItem] = Field(default_factory=list)
     active_risk_signals: list[str] = Field(default_factory=list)
     status: SettlementStatus = SettlementStatus.ACTIVE
 
