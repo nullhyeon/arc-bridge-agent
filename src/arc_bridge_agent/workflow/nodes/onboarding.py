@@ -95,15 +95,21 @@ def request_required_documents(payload: dict[str, Any]) -> dict[str, Any]:
 
 def receive_documents(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
-    state.documents = sample_documents(payload["playbook_id"])
+    if state.documents:
+        documents = state.documents
+        message = "Received structured documents"
+    else:
+        state.documents = sample_documents(payload["playbook_id"])
+        documents = state.documents
+        message = "Received sample documents"
     state.onboarding_status = OnboardingStatus.DOCUMENTS_UPLOADED
     audit(
         payload,
         state,
         event_type="DOCUMENTS_RECEIVED",
         actor_type="user",
-        message="Received sample documents",
-        audit_payload={"documents": [doc.document_type.value for doc in state.documents]},
+        message=message,
+        audit_payload={"documents": [doc.document_type.value for doc in documents]},
     )
     return save(payload, state)
 
@@ -316,4 +322,3 @@ def activate_limited_account_mock(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload=state.limited_account,
     )
     return save(payload, state)
-

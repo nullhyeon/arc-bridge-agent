@@ -178,7 +178,11 @@ def route_after_exception(payload: dict[str, Any]) -> dict[str, Any]:
     return save(payload, state)
 
 
-def wait_for_exception_review(payload: dict[str, Any]) -> dict[str, Any]:
+def create_exception_review_packet(
+    payload: dict[str, Any],
+    *,
+    include_demo_decision: bool,
+) -> dict[str, Any]:
     state = case(payload)
     result = state.transaction_exception_results[-1]
     packet = ExceptionReviewPacket(
@@ -191,13 +195,14 @@ def wait_for_exception_review(payload: dict[str, Any]) -> dict[str, Any]:
         evidence_refs=[ref for finding in result.findings for ref in finding.evidence_refs],
     )
     state.exception_review_packets.append(packet)
-    payload["pending_exception_decision"] = ExceptionReviewDecision(
-        decision_id=f"exception-decision-{uuid4().hex[:8]}",
-        case_id=state.case_id,
-        event_id=packet.event_id,
-        decision=ExceptionDecision.APPROVE_EXCEPTION,
-        officer_notes="Demo officer approved exception recovery path.",
-    ).model_dump(mode="json")
+    if include_demo_decision:
+        payload["pending_exception_decision"] = ExceptionReviewDecision(
+            decision_id=f"exception-decision-{uuid4().hex[:8]}",
+            case_id=state.case_id,
+            event_id=packet.event_id,
+            decision=ExceptionDecision.APPROVE_EXCEPTION,
+            officer_notes="Demo officer approved exception recovery path.",
+        ).model_dump(mode="json")
     audit(
         payload,
         state,
@@ -207,6 +212,10 @@ def wait_for_exception_review(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload=packet,
     )
     return save(payload, state)
+
+
+def wait_for_exception_review(payload: dict[str, Any]) -> dict[str, Any]:
+    return create_exception_review_packet(payload, include_demo_decision=True)
 
 
 def apply_exception_decision(payload: dict[str, Any]) -> dict[str, Any]:
@@ -248,4 +257,3 @@ def update_transaction_status(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload={"route": route.value, "purpose_id": result.purpose_id},
     )
     return save(payload, state)
-

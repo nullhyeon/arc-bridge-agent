@@ -300,6 +300,48 @@ def test_llm_client_normalizes_ref_objects_from_model(monkeypatch):
     assert draft.related_findings == ["finding-1"]
 
 
+def test_llm_client_normalizes_textual_confidence_from_model(monkeypatch):
+    playbook = load_playbook("foreign_worker")
+    finding = ValidationFinding(
+        finding_id="finding-1",
+        finding_type="EMPLOYMENT_EVIDENCE_MISSING",
+        severity="high",
+        message="workplace confirmation is missing",
+        rule_id="workplace_confirmation_present",
+        rule_version="1.0.0",
+        affected_documents=["workplace_confirmation"],
+        recommended_action="request_workplace_confirmation",
+    )
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "_generate_json",
+        lambda prompt: {
+            "summary": "The officer should review the employment evidence.",
+            "officer_checkpoints": ["verify_workplace_confirmation"],
+            "finding_ids": ["finding-1"],
+            "confidence": "low",
+            "rationale": "The model expressed confidence as a label.",
+            "source_refs": ["finding-1"],
+        },
+    )
+
+    draft = client.generate_officer_summary(
+        case_id="case-1",
+        findings=[finding],
+        playbook=playbook,
+    )
+
+    assert isinstance(draft, OfficerReviewSummaryDraft)
+    assert draft.confidence == 0.3
+
+
 def test_llm_client_normalizes_recovery_action_objects_from_model(monkeypatch):
     playbook = load_playbook("student")
     client = EvidenceReasoningClient(

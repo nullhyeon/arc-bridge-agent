@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from arc_bridge_agent.persistence.models import (
+    AuditEventRecord,
+    CaseRecord,
+    CaseSnapshotRecord,
+    DocumentRecord,
+    HumanGateTaskRecord,
+    TransactionRecord,
+    utc_now,
+)
+from arc_bridge_agent.schemas import AuditEvent, CaseState, ParsedDocument
+
+
+class ArcBridgeRepository:
+    def __init__(self, session_factory: sessionmaker[Session]):
+        self.session_factory = session_factory
+
+    def create_case(
+        self,
+        *,
+        state: CaseState,
+        playbook_id: str,
+        run_status: str = "created",
+        current_node: str | None = None,
+        next_node: str | None = "initialize_case",
+    ) -> CaseRecord:
+        with self.session_factory() as session:
+            record = CaseRecord(
+                case_id=state.case_id,
+                playbook_id=playbook_id,
+                applicant_name=state.applicant.full_name,
+                onboarding_status=state.onboarding_status.value,
+                playbook_status=state.playbook_status.value,
+                current_node=current_node,
+                next_node=next_node,
+                run_status=run_status,
+            )
+            session.add(record)
+            session.commit()
+        self.save_snapshot(
+            state=state,
+            playbook_id=playbook_id,
+            current_node=current_node,
+            next_node=next_node,
+            payload_json={"playbook_id": playbook_id},
+            run_status=run_status,
+        )
+        return self.get_case_record(state.case_id)
+
+    def get_case_record(self, case_id: str) -> CaseRecord:
+        with self.session_factory() as session:
+            record = session.get(CaseRecord, case_id)
+            if record is None:
+                raise KeyError(case_id)
+            return _detach(record)
+
+    def update_case_progress(
+        self,
+        *,
+        state: CaseState,
+        playbook_id: str,
+        run_status: str,
+        current_node: str | None,
+        next_node: str | None,
+        payload_json: dict[str, Any] | None = None,
+        snapshot: bool = True,
+    ) -> CaseRecord:
+        with self.session_factory() as session:
+            record = session.get(CaseRecord, state.case_id)
+            if record is None:
+                raise KeyError(state.case_id)
+            record.playbook_id = playbook_id
+            record.applicant_name = state.applicant.full_name
+            record.onboarding_status = state.onboarding_status.value
+            record.playbook_status = state.playbook_status.value
+            record.current_node = current_node
+            record.next_node = next_node
+            record.run_status = run_status
+            record.updated_at = utc_now()
+            session.commit()
+        self.record_transactions_from_state(state)
+        if snapshot:
+            self.save_snapshot(
+                state=state,
+                playbook_id=playbook_id,
+                current_node=current_node,
+                next_node=next_node,
+                payload_json=payload_json or {"playbook_id": playbook_id},
+                run_status=run_status,
+            )
+        return self.get_case_record(state.case_id)
+
+    def save_snapshot(
+        self,
+        *,
+        state: CaseState,
+        playbook_id: str,
+        current_node: str | None,
+        next_node: str | None,
+        payload_json: dict[str, Any],
+        run_status: str,
+    ) -> CaseSnapshotRecord:
+        clean_payload = {
+            key: value
+            for key, value in payload_json.items()
+            if key not in {"state", "audit_logger", "config", "reasoning_client"}
+        }
+        clean_payload["playbook_id"] = playbook_id
+        clean_payload["run_status"] = run_status
+        with self.session_factory() as session:
+            snapshot = CaseSnapshotRecord(
+                case_id=state.case_id,
+                state_json=state.model_dump(mode="json"),
+                payload_json=clean_payload,
+                current_node=current_node,
+                next_node=next_node,
+            )
+            session.add(snapshot)
+            session.commit()
+            return _detach(snapshot)
+
+    def latest_snapshot(self, case_id: str) -> CaseSnapshotRecord:
+        with self.session_factory() as session:
+            snapshot = session.execute(
+                select(CaseSnapshotRecord)
+                .where(CaseSnapshotRecord.case_id == case_id)
+                .order_by(CaseSnapshotRecord.snapshot_id.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if snapshot is None:
+                raise KeyError(case_id)
+            return _detach(snapshot)
+
+    def get_case_state(self, case_id: str) -> CaseState:
+        return CaseState.model_validate(self.latest_snapshot(case_id).state_json)
+
+    def list_snapshots(self, case_id: str) -> list[CaseSnapshotRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(CaseSnapshotRecord)
+                .where(CaseSnapshotRecord.case_id == case_id)
+                .order_by(CaseSnapshotRecord.snapshot_id)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def save_document(self, *, case_id: str, document: ParsedDocument) -> DocumentRecord:
+        with self.session_factory() as session:
+            existing = session.get(DocumentRecord, document.document_id)
+            if existing is None:
+                existing = DocumentRecord(
+                    document_id=document.document_id,
+                    case_id=case_id,
+                    document_type=document.document_type.value,
+                    source_type="structured_json",
+                    parsed_document_json=document.model_dump(mode="json"),
+                )
+                session.add(existing)
+            else:
+                existing.case_id = case_id
+                existing.document_type = document.document_type.value
+                existing.parsed_document_json = document.model_dump(mode="json")
+            session.commit()
+            return _detach(existing)
+
+    def create_gate(
+        self,
+        *,
+        case_id: str,
+        gate_type: str,
+        source_node: str,
+        resume_node: str,
+        source_packet_id: str | None,
+        summary: str,
+    ) -> HumanGateTaskRecord:
+        pending = self.pending_gate(case_id=case_id)
+        if pending is not None:
+            return pending
+        with self.session_factory() as session:
+            gate = HumanGateTaskRecord(
+                gate_id=f"gate-{uuid4().hex[:8]}",
+                case_id=case_id,
+                gate_type=gate_type,
+                status="pending",
+                source_node=source_node,
+                resume_node=resume_node,
+                source_packet_id=source_packet_id,
+                summary=summary,
+            )
+            session.add(gate)
+            session.commit()
+            return _detach(gate)
+
+    def get_gate(self, gate_id: str) -> HumanGateTaskRecord:
+        with self.session_factory() as session:
+            gate = session.get(HumanGateTaskRecord, gate_id)
+            if gate is None:
+                raise KeyError(gate_id)
+            return _detach(gate)
+
+    def pending_gate(self, *, case_id: str) -> HumanGateTaskRecord | None:
+        with self.session_factory() as session:
+            gate = session.execute(
+                select(HumanGateTaskRecord)
+                .where(
+                    HumanGateTaskRecord.case_id == case_id,
+                    HumanGateTaskRecord.status == "pending",
+                )
+                .order_by(HumanGateTaskRecord.created_at.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            return _detach(gate) if gate is not None else None
+
+    def list_gates(self, case_id: str) -> list[HumanGateTaskRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(HumanGateTaskRecord)
+                .where(HumanGateTaskRecord.case_id == case_id)
+                .order_by(HumanGateTaskRecord.created_at)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def resolve_gate(self, *, gate_id: str, decision_payload: dict[str, Any]) -> HumanGateTaskRecord:
+        with self.session_factory() as session:
+            gate = session.get(HumanGateTaskRecord, gate_id)
+            if gate is None:
+                raise KeyError(gate_id)
+            if gate.status != "pending":
+                raise ValueError("gate_already_resolved")
+            gate.status = "resolved"
+            gate.decision_payload_json = decision_payload
+            gate.resolved_at = utc_now()
+            session.commit()
+            return _detach(gate)
+
+    def save_audit_event(self, event: AuditEvent) -> AuditEventRecord:
+        with self.session_factory() as session:
+            record = AuditEventRecord(
+                event_id=event.event_id,
+                case_id=event.case_id,
+                event_type=event.event_type,
+                actor_type=event.actor_type,
+                message=event.message,
+                payload_json=event.payload,
+                created_at=event.created_at,
+            )
+            session.add(record)
+            session.commit()
+            return _detach(record)
+
+    def list_audit_events(self, case_id: str) -> list[AuditEventRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(AuditEventRecord)
+                .where(AuditEventRecord.case_id == case_id)
+                .order_by(AuditEventRecord.created_at)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def record_transactions_from_state(self, state: CaseState) -> None:
+        with self.session_factory() as session:
+            for event in state.transaction_events:
+                transaction_id = event.transaction_id or event.event_id
+                record = session.get(TransactionRecord, transaction_id)
+                status = event.sandbox_result.value
+                if record is None:
+                    session.add(
+                        TransactionRecord(
+                            transaction_id=transaction_id,
+                            case_id=state.case_id,
+                            event_json=event.model_dump(mode="json"),
+                            status=status,
+                        )
+                    )
+                else:
+                    record.event_json = event.model_dump(mode="json")
+                    record.status = status
+            session.commit()
+
+    def list_transactions(self, case_id: str) -> list[TransactionRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(TransactionRecord)
+                .where(TransactionRecord.case_id == case_id)
+                .order_by(TransactionRecord.created_at)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+
+class SqliteAuditLogger:
+    def __init__(self, repository: ArcBridgeRepository):
+        self.repository = repository
+
+    def log(
+        self,
+        *,
+        case_id: str,
+        event_type: str,
+        actor_type: str,
+        message: str,
+        payload: dict | BaseModel | None = None,
+    ) -> AuditEvent:
+        payload_data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload or {}
+        event = AuditEvent(
+            event_id=str(uuid4()),
+            case_id=case_id,
+            event_type=event_type,
+            actor_type=actor_type,
+            message=message,
+            payload=payload_data,
+        )
+        self.repository.save_audit_event(event)
+        return event
+
+
+def record_to_dict(record: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {}
+    for key, value in record.__dict__.items():
+        if key.startswith("_"):
+            continue
+        data[key] = _json_value(value)
+    return data
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def _detach(record: Any) -> Any:
+    return record

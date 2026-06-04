@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from arc_bridge_agent.schemas import ApplicantSummary, ParsedDocument
+
+
+class CaseCreateRequest(BaseModel):
+    playbook_id: str
+    applicant: ApplicantSummary
+
+
+class DocumentCreateRequest(BaseModel):
+    document: ParsedDocument
+
+
+class CaseSummaryResponse(BaseModel):
+    case_id: str
+    playbook_id: str
+    run_status: str
+    onboarding_status: str
+    playbook_status: str | None = None
+    current_node: str | None = None
+    next_node: str | None = None
+
+
+class CaseDetailResponse(CaseSummaryResponse):
+    state: dict[str, Any]
+
+
+class DocumentCreateResponse(BaseModel):
+    case_id: str
+    document_id: str
+    document_type: str
+    source_type: str
+
+
+class GateResponse(BaseModel):
+    gate_id: str
+    case_id: str
+    gate_type: str
+    status: str
+    source_node: str
+    resume_node: str
+    source_packet_id: str | None = None
+    summary: str = ""
+    decision_payload_json: dict[str, Any] | None = None
+    created_at: str
+    resolved_at: str | None = None
+
+
+class WorkflowRunResponse(BaseModel):
+    case_id: str
+    playbook_id: str
+    run_status: str
+    onboarding_status: str
+    current_node: str | None = None
+    next_node: str | None = None
+    gate: dict[str, Any] | None = None
+
+
+class SnapshotResponse(BaseModel):
+    snapshot_id: int
+    case_id: str
+    state: dict[str, Any]
+    payload: dict[str, Any] = Field(default_factory=dict)
+    current_node: str | None = None
+    next_node: str | None = None
+    created_at: str
+
+
+class AuditEventResponse(BaseModel):
+    event_id: str
+    case_id: str
+    event_type: str
+    actor_type: str
+    message: str
+    payload_json: dict[str, Any] = Field(default_factory=dict)
+    created_at: str

@@ -61,8 +61,7 @@ User text:
         intent = str(data.get("intent", "")).strip()
         if intent not in playbook.primary_transaction_purposes:
             intent = playbook.primary_transaction_purposes[0]
-        confidence = float(data.get("confidence", 0.5))
-        confidence = min(max(confidence, 0.0), 1.0)
+        confidence = _confidence_from_llm(data.get("confidence", 0.5))
         return _guarded_output(
             IntentClassification(
                 case_id=case_id,
@@ -103,7 +102,7 @@ Text:
                 document_type=document_type,
                 field_name=str(item.get("field_name", "")),
                 value=str(item.get("value", "")),
-                confidence=float(item.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(item.get("confidence", 0.5)),
                 evidence_ref=str(item.get("evidence_ref", f"{document_id}:{item.get('field_name', 'field')}")),
             )
             for item in data.get("field_candidates", [])
@@ -114,7 +113,7 @@ Text:
                 case_id=case_id,
                 prompt_version=PROMPT_VERSION,
                 model=self.config.openai_model,
-                confidence=float(data.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
                 rationale=str(data.get("rationale", "field candidates extracted from text")),
                 source_refs=_string_refs_from_llm(data.get("source_refs", [document_id])),
                 document_id=document_id,
@@ -145,7 +144,7 @@ Values: {json.dumps(values, ensure_ascii=False)}
                 case_id=case_id,
                 prompt_version=PROMPT_VERSION,
                 model=self.config.openai_model,
-                confidence=float(data.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
                 rationale=str(data.get("rationale", "evidence values compared")),
                 source_refs=_string_refs_from_llm(data.get("source_refs", list(values))),
                 comparison_type=comparison_type,
@@ -190,7 +189,7 @@ Return strict JSON with keys: message, requested_documents, related_findings, co
                 case_id=case_id,
                 prompt_version=PROMPT_VERSION,
                 model=self.config.openai_model,
-                confidence=float(data.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
                 rationale=str(data.get("rationale", "supplement request generated from findings")),
                 source_refs=_string_refs_from_llm(
                     data.get("source_refs", [finding.finding_id for finding in findings])
@@ -228,7 +227,7 @@ Return strict JSON with keys: summary, officer_checkpoints, finding_ids, confide
                 case_id=case_id,
                 prompt_version=PROMPT_VERSION,
                 model=self.config.openai_model,
-                confidence=float(data.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
                 rationale=str(data.get("rationale", "officer summary generated from findings")),
                 source_refs=_string_refs_from_llm(
                     data.get("source_refs", [finding.finding_id for finding in findings])
@@ -278,7 +277,7 @@ Return strict JSON with keys: explanation, actions, risk_signals, confidence, ra
                 case_id=case_id,
                 prompt_version=PROMPT_VERSION,
                 model=self.config.openai_model,
-                confidence=float(data.get("confidence", 0.5)),
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
                 rationale=str(data.get("rationale", "recovery explanation generated from rule result")),
                 source_refs=_string_refs_from_llm(data.get("source_refs", [])),
                 explanation=str(data.get("explanation", "")),
@@ -354,6 +353,30 @@ def _guarded_output(output: LLMOutputBase, *, safe_updates: dict[str, Any]):
     if output.prohibited_decision_claims:
         return output.model_copy(update=safe_updates)
     return output
+
+
+def _confidence_from_llm(value: Any) -> float:
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        labels = {
+            "very low": 0.1,
+            "low": 0.3,
+            "medium": 0.5,
+            "moderate": 0.5,
+            "high": 0.8,
+            "very high": 0.95,
+        }
+        if normalized in labels:
+            return labels[normalized]
+        try:
+            value = float(normalized)
+        except ValueError:
+            return 0.5
+    try:
+        confidence = float(value)
+    except (TypeError, ValueError):
+        return 0.5
+    return min(max(confidence, 0.0), 1.0)
 
 
 def _string_refs_from_llm(values: Any) -> list[str]:
