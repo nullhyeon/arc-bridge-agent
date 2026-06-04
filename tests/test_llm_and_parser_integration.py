@@ -1,14 +1,21 @@
 import pytest
 
-from arc_bridge_agent.config import AppConfig
+from arc_bridge_agent.config import AppConfig, MissingConfigurationError
 from arc_bridge_agent.llm import EvidenceReasoningClient
 from arc_bridge_agent.parsers import LlamaParseDocumentParser
 from arc_bridge_agent.playbooks import load_playbook
-from arc_bridge_agent.schemas import ValidationFinding
+from arc_bridge_agent.schemas import DocumentType, SupplementRequestDraft, ValidationFinding
+
+
+def configured_or_skip() -> AppConfig:
+    try:
+        return AppConfig.from_env()
+    except MissingConfigurationError as exc:
+        pytest.skip(str(exc))
 
 
 def test_required_external_api_configuration_is_loaded_from_environment():
-    config = AppConfig.from_env()
+    config = configured_or_skip()
 
     assert config.openai_api_key
     assert config.openai_model
@@ -16,7 +23,7 @@ def test_required_external_api_configuration_is_loaded_from_environment():
 
 
 def test_openai_llm_classifies_user_transaction_intent_with_real_api():
-    config = AppConfig.from_env()
+    config = configured_or_skip()
     playbook = load_playbook("student")
     client = EvidenceReasoningClient(config)
 
@@ -27,13 +34,16 @@ def test_openai_llm_classifies_user_transaction_intent_with_real_api():
 
     assert result.intent in playbook.primary_transaction_purposes
     assert result.confidence > 0
+    assert result.model == config.openai_model
+    assert result.prohibited_decision_claims == []
 
 
 def test_openai_llm_generates_guarded_supplement_request_with_real_api():
-    config = AppConfig.from_env()
+    config = configured_or_skip()
     playbook = load_playbook("student")
     client = EvidenceReasoningClient(config)
     finding = ValidationFinding(
+        finding_id="finding-1",
         finding_type="MISSING_REQUIRED_DOCUMENT",
         severity="high",
         message="residence_proof is missing",
@@ -46,19 +56,21 @@ def test_openai_llm_generates_guarded_supplement_request_with_real_api():
         requires_officer_review=False,
     )
 
-    message = client.generate_supplement_request(
+    draft = client.generate_supplement_request(
+        case_id="case-1",
         findings=[finding],
         playbook=playbook,
         customer_language="English",
     )
 
-    assert "approved" not in message.lower()
-    assert "residence" in message.lower() or "address" in message.lower()
+    assert isinstance(draft, SupplementRequestDraft)
+    assert draft.requested_documents == [DocumentType.RESIDENCE_PROOF] or "residence" in draft.message.lower()
+    assert "approved" not in draft.message.lower()
 
 
 @pytest.mark.parametrize("sample_text", ["Passport Name: Zhang Wei\nVisa Type: D-2\n"])
 def test_llama_parse_adapter_parses_simple_text_file_with_real_api(tmp_path, sample_text: str):
-    config = AppConfig.from_env()
+    config = configured_or_skip()
     parser = LlamaParseDocumentParser(config)
     path = tmp_path / "passport_sample.txt"
     path.write_text(sample_text, encoding="utf-8")

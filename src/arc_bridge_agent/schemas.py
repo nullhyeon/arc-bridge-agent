@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class DocumentType(str, Enum):
@@ -443,8 +443,81 @@ class CaseState(BaseModel):
     audit_refs: list[str] = Field(default_factory=list)
 
 
-class IntentClassification(BaseModel):
-    intent: str
+PROHIBITED_DECISION_PHRASES = [
+    "approved",
+    "rejected",
+    "blocked",
+    "safe",
+    "suspicious",
+    "fraud",
+    "account will be opened",
+    "transaction is allowed",
+]
+
+
+class LLMOutputBase(BaseModel):
+    output_id: str = Field(default_factory=lambda: f"llm-output-{uuid4().hex[:8]}")
+    case_id: str = "case-unknown"
+    prompt_version: str = "1.0.0"
+    model: str = "unknown"
     confidence: float = Field(ge=0, le=1)
     rationale: str
+    source_refs: list[str] = Field(default_factory=list)
+    prohibited_decision_claims: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def record_prohibited_decision_claims(self) -> "LLMOutputBase":
+        text = " ".join(_string_values(self.__dict__)).lower()
+        found = [phrase for phrase in PROHIBITED_DECISION_PHRASES if phrase in text]
+        self.prohibited_decision_claims = sorted(
+            set(self.prohibited_decision_claims).union(found)
+        )
+        return self
+
+
+class IntentClassification(LLMOutputBase):
+    intent: str
+
+
+class DocumentFieldExtractionDraft(LLMOutputBase):
+    document_id: str
+    document_type: DocumentType
+    field_candidates: list[ExtractedField] = Field(default_factory=list)
+
+
+class EvidenceComparisonDraft(LLMOutputBase):
+    comparison_type: str
+    explanation: str
+    matched: bool
+    requires_officer_review: bool = True
+
+
+class SupplementRequestDraft(LLMOutputBase):
+    message: str
+    requested_documents: list[DocumentType] = Field(default_factory=list)
+    related_findings: list[str] = Field(default_factory=list)
+
+
+class OfficerReviewSummaryDraft(LLMOutputBase):
+    summary: str
+    officer_checkpoints: list[str] = Field(default_factory=list)
+    finding_ids: list[str] = Field(default_factory=list)
+
+
+class RecoveryActionDraft(LLMOutputBase):
+    explanation: str
+    actions: list[str] = Field(default_factory=list)
+    risk_signals: list[str] = Field(default_factory=list)
+
+
+def _string_values(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [item for child in value.values() for item in _string_values(child)]
+    if isinstance(value, list | tuple | set):
+        return [item for child in value for item in _string_values(child)]
+    if isinstance(value, BaseModel):
+        return _string_values(value.__dict__)
+    return []
 
