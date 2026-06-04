@@ -273,3 +273,58 @@ P0/P1에서는 몇 가지 rule type만 지원하는 게 좋아.
 > 
 
 이제 다음은 **Rule / LLM / Human Gate 경계**를 잡으면 Agent 설계가 꽤 완성돼.
+
+**정착금융 거래 목적 Config 보강**
+
+8주 정착금융 모드를 구현하려면 `settlement_mode.transaction_purposes`를 단순 문자열 목록이 아니라 거래 목적별 mini policy로 다루는 게 좋다.
+
+거래 목적 config는 최소 다음 항목을 가진다.
+
+| 항목 | 설명 |
+| --- | --- |
+| `purpose_id` | `tuition`, `housing_deposit`, `salary_receipt` 등 안정적인 식별자 |
+| `display_name` | 고객/담당자에게 보여줄 이름 |
+| `expected_week` | 8주 모드 안에서 예상 발생 주차 |
+| `expected_amount_range` | 정상 범위로 기대하는 금액대 |
+| `required_evidence` | 목적별 필수 증빙 |
+| `allowed_payees` | 학교, 임대인, 고용주 등 예상 수취인 후보 |
+| `risk_signals` | 목적별 위험 신호 |
+| `recovery_actions` | 허용된 복구 액션 목록 |
+| `human_gate_triggers` | 담당자 확인으로 넘길 조건 |
+
+예시는 다음과 같다.
+
+```yaml
+settlement_mode:
+  duration_weeks: 8
+  transaction_purposes:
+    - purpose_id: housing_deposit
+      display_name: "Housing deposit"
+      expected_week: 2
+      expected_amount_range:
+        min: 1000000
+        max: 10000000
+        currency: KRW
+      required_evidence:
+        - lease_contract
+        - landlord_account
+      allowed_payees:
+        source: linked_evidence
+        fields:
+          - lease_contract.landlord_name
+          - landlord_account.account_holder
+      risk_signals:
+        - limit_exceeded
+        - recipient_mismatch
+        - missing_lease_contract
+      recovery_actions:
+        - request_lease_contract
+        - verify_recipient
+        - split_payment_guidance
+        - officer_review
+      human_gate_triggers:
+        - limit_exceeded
+        - recipient_mismatch
+```
+
+이렇게 두면 LangGraph는 동일한 노드를 유지하면서도 유학생의 보증금 송금, 근로자의 급여 수령, 해외송금 확인을 같은 구조로 처리할 수 있다. 상세 기준은 `docs/8주 정착금융 모드 상세 설계.md`를 따른다.

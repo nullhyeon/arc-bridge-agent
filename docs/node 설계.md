@@ -198,4 +198,39 @@ wait_for_conversion_decision
 **핵심 설계 문장**
 
 > LangGraph는 Pre-ARC 온보딩의 공통 상태 흐름을 관리하고, Playbook Config는 각 노드 내부에서 필요한 서류, 검증 규칙, 거래 목적, 위험 신호, 복구 액션을 바꿔 끼우는 방식으로 동작한다. 따라서 유학생과 외국인 근로자 Playbook은 별도 그래프가 아니라 동일한 그래프의 config 차이로 구현된다.
->
+
+**8주 정착금융 모드 상세화 반영**
+
+정착금융 구간은 최종 구현에서 `enter_settlement_mode -> classify_transaction_exception` 수준의 단순 예외 처리로 끝내지 않는다. 이 구간은 Playbook Config의 거래 목적과 Banking Sandbox 이벤트를 연결하는 별도 하위 루프로 본다.
+
+상세 기준 문서는 `docs/8주 정착금융 모드 상세 설계.md`이다.
+
+```
+enter_settlement_mode
+↓
+create_settlement_plan
+↓
+register_transaction_purposes
+↓
+create_settlement_timeline
+↓
+receive_transaction_event
+↓
+check_transaction_evidence
+↓
+classify_transaction_exception
+↓
+route_after_exception
+├─ update_transaction_status
+├─ generate_recovery_action
+├─ wait_for_exception_review
+│  ↓
+│  apply_exception_decision
+│  ↓
+│  update_transaction_status
+└─ manual_review
+```
+
+정착금융 세부 노드를 추가할 때도 Playbook별 전용 노드는 만들지 않는다. 예를 들어 `classify_student_deposit_exception`, `classify_worker_remittance_exception`처럼 나누지 않고, `classify_transaction_exception`이 `playbook_id`, `purpose_id`, `transaction_event`, `settlement_mode.transaction_purposes`를 읽어 다르게 판단한다.
+
+이 구간에서 LLM은 거래 예외의 금융적 최종 판단을 하지 않고, Rule/Sandbox 기반 finding을 고객 안내문, 보완 질문, 담당자 검토 패킷으로 재구성한다. 담당자 결정이 필요한 경우 `wait_for_exception_review`에서 멈추고, `apply_exception_decision`만 최종 상태를 반영한다.
