@@ -61,7 +61,8 @@ def test_graph_routes_student_case_to_supplement_and_review_packet(tmp_path: Pat
 
     assert state.review_packet is not None
     assert state.onboarding_status == OnboardingStatus.COMPLETED
-    assert any(f.finding_type == "MISSING_REQUIRED_DOCUMENT" for f in state.validation_findings)
+    assert state.supplement_requests
+    assert all(f.finding_type != "MISSING_REQUIRED_DOCUMENT" for f in state.validation_findings)
     assert audit.path.exists()
     assert "RULE_EVALUATED" in audit.path.read_text(encoding="utf-8")
 

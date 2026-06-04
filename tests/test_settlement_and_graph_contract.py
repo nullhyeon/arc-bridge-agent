@@ -11,10 +11,14 @@ from arc_bridge_agent.schemas import (
     CaseState,
     ConversionDecision,
     DocumentType,
+    ExceptionDecision,
+    ExceptionReviewDecision,
     OfficerReviewSummaryDraft,
+    PlaybookStatus,
     RecoveryActionDraft,
     RouteKey,
     SupplementRequestDraft,
+    TransactionExceptionResult,
     TransactionPurposeStatus,
 )
 from arc_bridge_agent.settlement import SettlementService
@@ -145,8 +149,43 @@ def test_graph_runs_student_path_with_mock_gates_and_audit(tmp_path: Path):
     audit_text = audit.path.read_text(encoding="utf-8")
     assert "TRANSACTION_EVENT_RECEIVED" in audit_text
     assert "TRANSACTION_EVIDENCE_CHECKED" in audit_text
+    assert "EXCEPTION_ROUTED" in audit_text
     assert "EXCEPTION_DECISION_RECORDED" in audit_text
     assert "CONVERSION_DECISION_RECORDED" in audit_text
+
+
+@pytest.mark.parametrize(
+    ("playbook_id", "banking_fixture_id", "expected_supplement_type"),
+    [
+        ("student", "student_housing_deposit_failed", DocumentType.RESIDENCE_PROOF),
+        ("foreign_worker", "worker_salary_payer_mismatch", DocumentType.WORKPLACE_CONFIRMATION),
+    ],
+)
+def test_graph_revalidates_after_receiving_supplement_documents(
+    tmp_path: Path,
+    playbook_id: str,
+    banking_fixture_id: str,
+    expected_supplement_type: DocumentType,
+):
+    audit = JsonlAuditLogger(tmp_path / "audit.jsonl")
+
+    state = run_demo_case(
+        playbook_id,
+        audit_logger=audit,
+        reasoning_client=FakeReasoningClient(),
+        banking_fixture_id=banking_fixture_id,
+    )
+
+    assert state.supplement_requests
+    assert expected_supplement_type in {document.document_type for document in state.documents}
+    assert all(
+        finding.finding_type != "MISSING_REQUIRED_DOCUMENT"
+        for finding in state.validation_findings
+    )
+    if playbook_id == "student":
+        assert state.playbook_status == PlaybookStatus.NEEDS_OFFICER_CONFIRMATION
+    else:
+        assert state.playbook_status == PlaybookStatus.VERIFIED
 
 
 def test_human_gate_nodes_reject_missing_decisions(tmp_path: Path):
@@ -168,3 +207,43 @@ def test_human_gate_nodes_reject_missing_decisions(tmp_path: Path):
 
     with pytest.raises(RuntimeError, match="Conversion decision is required"):
         NODE_HANDLERS["complete_case"](payload.copy())
+
+
+def test_transaction_status_uses_exception_review_decision(tmp_path: Path):
+    playbook = load_playbook("student")
+    plan = SettlementService().create_settlement_plan(case_id="case-exception", playbook=playbook)
+    state = CaseState(
+        case_id="case-exception",
+        applicant=ApplicantSummary(full_name="Zhang Wei", self_declared_purpose="study"),
+        settlement_plan=plan,
+        transaction_exception_results=[
+            TransactionExceptionResult(
+                transaction_id="student-tx-housing-001",
+                purpose_id="housing_deposit",
+                default_route=RouteKey.OFFICER_REVIEW_REQUIRED,
+            )
+        ],
+        exception_review_decisions=[
+            ExceptionReviewDecision(
+                decision_id="decision-1",
+                case_id="case-exception",
+                event_id="student-tx-housing-001",
+                decision=ExceptionDecision.REQUEST_SUPPLEMENT,
+            )
+        ],
+    )
+    payload = {
+        "state": state.model_dump(mode="json"),
+        "playbook_id": "student",
+        "audit_logger": JsonlAuditLogger(tmp_path / "audit.jsonl"),
+    }
+
+    result = NODE_HANDLERS["update_transaction_status"](payload)
+    updated_state = CaseState.model_validate(result["state"])
+    housing = next(
+        purpose
+        for purpose in updated_state.settlement_plan.transaction_purposes
+        if purpose.purpose_id == "housing_deposit"
+    )
+
+    assert housing.status == TransactionPurposeStatus.EVIDENCE_MISSING

@@ -83,6 +83,21 @@ def test_llm_output_models_validate_common_contract_fields():
         assert output.prohibited_decision_claims == []
 
 
+def test_llm_client_uses_bounded_openai_timeout():
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+
+    timeout = client.client.timeout
+    read_timeout = timeout.read if hasattr(timeout, "read") else float(timeout)
+
+    assert read_timeout <= 45
+
+
 def test_llm_guardrail_records_prohibited_financial_decision_claims():
     draft = RecoveryActionDraft(
         case_id="case-1",
@@ -143,6 +158,50 @@ def test_llm_client_returns_structured_supplement_request(monkeypatch):
     assert draft.model == "test-model"
     assert draft.requested_documents == [DocumentType.RESIDENCE_PROOF]
     assert draft.prohibited_decision_claims == []
+
+
+def test_llm_client_sanitizes_prohibited_decision_claims(monkeypatch):
+    playbook = load_playbook("student")
+    finding = ValidationFinding(
+        finding_id="finding-1",
+        finding_type="MISSING_REQUIRED_DOCUMENT",
+        severity="high",
+        message="residence_proof is missing",
+        rule_id="required_documents_present",
+        rule_version="1.0.0",
+        affected_documents=["residence_proof"],
+        recommended_action="request_residence_proof",
+    )
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "_generate_json",
+        lambda prompt: {
+            "message": "Your account is approved after this document is submitted.",
+            "requested_documents": ["residence_proof"],
+            "related_findings": ["finding-1"],
+            "confidence": 0.9,
+            "rationale": "bad draft used to test client guardrails",
+            "source_refs": ["finding-1"],
+        },
+    )
+
+    draft = client.generate_supplement_request(
+        case_id="case-1",
+        findings=[finding],
+        playbook=playbook,
+        customer_language="English",
+    )
+
+    assert "approved" in draft.prohibited_decision_claims
+    assert "approved" not in draft.message.lower()
+    assert draft.message == "Additional information is required for bank officer review."
 
 
 def test_llm_client_normalizes_document_objects_from_model(monkeypatch):
@@ -239,3 +298,41 @@ def test_llm_client_normalizes_ref_objects_from_model(monkeypatch):
 
     assert draft.source_refs == ["finding-1"]
     assert draft.related_findings == ["finding-1"]
+
+
+def test_llm_client_normalizes_recovery_action_objects_from_model(monkeypatch):
+    playbook = load_playbook("student")
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "_generate_json",
+        lambda prompt: {
+            "explanation": "Officer review is needed for the transaction exception.",
+            "actions": [
+                {"action": "verify_recipient"},
+                {"value": "officer_review"},
+                {"action": "not_allowed_action"},
+            ],
+            "risk_signals": [{"value": "PAYEE_MISMATCH"}],
+            "confidence": 0.9,
+            "rationale": "The rule result includes a payee mismatch.",
+            "source_refs": [{"event_id": "student-tx-housing-001"}],
+        },
+    )
+
+    draft = client.generate_recovery_explanation(
+        case_id="case-1",
+        risk_signals=["PAYEE_MISMATCH"],
+        actions=["verify_recipient", "officer_review"],
+        playbook=playbook,
+    )
+
+    assert draft.actions == ["verify_recipient", "officer_review"]
+    assert draft.risk_signals == ["PAYEE_MISMATCH"]
+    assert draft.source_refs == ["student-tx-housing-001"]

@@ -101,7 +101,7 @@ class BankingSandbox:
 
     def create_transaction_event(self, fixture_id: str, case_id: str | None = None) -> TransactionEvent:
         if fixture_id not in FIXTURES:
-            return self.create_default_event(fixture_id, case_id=case_id or "case-demo")
+            raise ValueError(f"Unknown banking fixture: {fixture_id}")
         payload = deepcopy(FIXTURES[fixture_id])
         payload["case_id"] = case_id or "case-demo"
         return TransactionEvent(**payload)

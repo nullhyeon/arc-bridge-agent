@@ -17,6 +17,13 @@ def test_banking_sandbox_exposes_required_fixture_ids():
     }
 
 
+def test_banking_sandbox_rejects_playbook_id_as_fixture_id():
+    sandbox = BankingSandbox()
+
+    with pytest.raises(ValueError, match="Unknown banking fixture"):
+        sandbox.create_transaction_event("student", case_id="case-001")
+
+
 @pytest.mark.parametrize(
     ("fixture_id", "playbook_id", "purpose_id", "sandbox_result", "expected_route"),
     [

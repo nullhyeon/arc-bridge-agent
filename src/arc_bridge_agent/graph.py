@@ -12,7 +12,11 @@ from arc_bridge_agent.config import AppConfig
 from arc_bridge_agent.llm import EvidenceReasoningClient
 from arc_bridge_agent.playbooks import load_playbook
 from arc_bridge_agent.rules import RuleEngine
-from arc_bridge_agent.sample_cases import sample_applicant, sample_documents
+from arc_bridge_agent.sample_cases import (
+    sample_applicant,
+    sample_documents,
+    sample_supplement_documents,
+)
 from arc_bridge_agent.schemas import (
     CaseState,
     ConversionDecision,
@@ -329,7 +333,7 @@ def _validate_documents(payload: dict[str, Any]) -> dict[str, Any]:
     findings = RuleEngine().validate_documents(_playbook(payload), state.documents)
     state.validation_findings = findings
     state.onboarding_status = OnboardingStatus.VALIDATION_COMPLETED
-    state.playbook_status = PlaybookStatus.NEEDS_SUPPLEMENT if findings else PlaybookStatus.VERIFIED
+    state.playbook_status = _playbook_status_for_findings(findings)
     _audit(
         payload,
         state,
@@ -384,14 +388,41 @@ def _generate_supplement_request(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _receive_supplement_documents(payload: dict[str, Any]) -> dict[str, Any]:
     state = _case(payload)
+    missing_document_types = _missing_required_document_types(state)
+    existing_document_types = {document.document_type for document in state.documents}
+    supplement_documents = sample_supplement_documents(
+        payload["playbook_id"],
+        [
+            document_type
+            for document_type in missing_document_types
+            if document_type not in existing_document_types
+        ],
+    )
+    state.documents.extend(supplement_documents)
     _audit(
         payload,
         state,
         event_type="DOCUMENTS_RECEIVED",
         actor_type="user",
-        message="No additional supplement documents in demo; continuing to officer packet",
-        audit_payload={"supplement_requests": [request.request_id for request in state.supplement_requests]},
+        message="Received supplement documents in demo",
+        audit_payload={
+            "supplement_requests": [request.request_id for request in state.supplement_requests],
+            "documents": [document.document_type.value for document in supplement_documents],
+        },
     )
+    if supplement_documents:
+        findings = RuleEngine().validate_documents(_playbook(payload), state.documents)
+        state.validation_findings = findings
+        state.onboarding_status = OnboardingStatus.VALIDATION_COMPLETED
+        state.playbook_status = _playbook_status_for_findings(findings)
+        _audit(
+            payload,
+            state,
+            event_type="RULE_EVALUATED",
+            actor_type="rule_engine",
+            message="Revalidated documents after supplement intake",
+            audit_payload={"findings": [finding.model_dump(mode="json") for finding in findings]},
+        )
     return _save(payload, state)
 
 
@@ -638,8 +669,17 @@ def _generate_recovery_action(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _route_after_exception(payload: dict[str, Any]) -> dict[str, Any]:
     state = _case(payload)
-    route = RouteKey(state.transaction_exception_results[-1].default_route)
+    result = state.transaction_exception_results[-1]
+    route = RouteKey(result.default_route)
     payload["exception_route"] = route.value
+    _audit(
+        payload,
+        state,
+        event_type="EXCEPTION_ROUTED",
+        actor_type="agent",
+        message=f"Routed transaction exception to {route.value}",
+        audit_payload={"route": route.value, "transaction_id": result.transaction_id},
+    )
     return _save(payload, state)
 
 
@@ -694,9 +734,10 @@ def _apply_exception_decision(payload: dict[str, Any]) -> dict[str, Any]:
 def _update_transaction_status(payload: dict[str, Any]) -> dict[str, Any]:
     state = _case(payload)
     result = state.transaction_exception_results[-1]
-    route = RouteKey(result.default_route)
-    if state.exception_review_decisions and route == RouteKey.OFFICER_REVIEW_REQUIRED:
-        route = RouteKey.TRANSACTION_NORMAL
+    route = _route_after_exception_decision(
+        RouteKey(result.default_route),
+        state.exception_review_decisions[-1] if state.exception_review_decisions else None,
+    )
     if state.settlement_plan:
         state.settlement_plan = SettlementService().update_transaction_status(
             plan=state.settlement_plan,
@@ -807,6 +848,28 @@ def _validation_route(state: CaseState) -> RouteKey:
     return RouteKey.REVIEW_READY
 
 
+def _playbook_status_for_findings(findings: list[Any]) -> PlaybookStatus:
+    if not findings:
+        return PlaybookStatus.VERIFIED
+    if any(finding.requires_manual_review for finding in findings):
+        return PlaybookStatus.MANUAL_REVIEW_REQUIRED
+    if any(finding.finding_type == "MISSING_REQUIRED_DOCUMENT" for finding in findings):
+        return PlaybookStatus.NEEDS_SUPPLEMENT
+    if any(finding.requires_officer_review for finding in findings):
+        return PlaybookStatus.NEEDS_OFFICER_CONFIRMATION
+    return PlaybookStatus.MISMATCHED
+
+
+def _missing_required_document_types(state: CaseState) -> list[DocumentType]:
+    document_types: list[DocumentType] = []
+    for finding in state.validation_findings:
+        if finding.finding_type != "MISSING_REQUIRED_DOCUMENT":
+            continue
+        for affected_document in finding.affected_documents:
+            document_types.append(DocumentType(affected_document))
+    return list(dict.fromkeys(document_types))
+
+
 def _validation_route_key(payload: dict[str, Any]) -> str:
     return payload["validation_route"]
 
@@ -834,6 +897,20 @@ def _route_for_conversion_decision(decision: ConversionDecisionRecord) -> RouteK
         ConversionDecision.REQUEST_SUPPLEMENT: RouteKey.CONVERSION_SUPPLEMENT_REQUIRED,
         ConversionDecision.MANUAL_REVIEW: RouteKey.CONVERSION_MANUAL_REVIEW,
         ConversionDecision.REJECTED: RouteKey.CONVERSION_REJECTED,
+    }[decision.decision]
+
+
+def _route_after_exception_decision(
+    default_route: RouteKey,
+    decision: ExceptionReviewDecision | None,
+) -> RouteKey:
+    if decision is None:
+        return default_route
+    return {
+        ExceptionDecision.APPROVE_EXCEPTION: RouteKey.TRANSACTION_NORMAL,
+        ExceptionDecision.REQUEST_SUPPLEMENT: RouteKey.USER_SUPPLEMENT_REQUIRED,
+        ExceptionDecision.MANUAL_REVIEW: RouteKey.MANUAL_REVIEW_REQUIRED,
+        ExceptionDecision.REJECT_TRANSACTION: RouteKey.MANUAL_REVIEW_REQUIRED,
     }[decision.decision]
 
 

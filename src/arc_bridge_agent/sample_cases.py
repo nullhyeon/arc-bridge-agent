@@ -76,6 +76,41 @@ def sample_documents(playbook_id: str) -> list[ParsedDocument]:
     ]
 
 
+def sample_supplement_documents(
+    playbook_id: str,
+    document_types: list[DocumentType],
+) -> list[ParsedDocument]:
+    supplements: list[ParsedDocument] = []
+    for document_type in document_types:
+        values = _supplement_values(playbook_id, document_type)
+        supplements.append(
+            _doc(f"supplement-{document_type.value}-1", document_type, values)
+        )
+    return supplements
+
+
+def _supplement_values(playbook_id: str, document_type: DocumentType) -> dict[str, str]:
+    if playbook_id == "student" and document_type == DocumentType.RESIDENCE_PROOF:
+        return {
+            "resident_name": "ZHANG WEI",
+            "address": "Jeonju Dormitory",
+            "issuer_or_landlord": "Jeonbuk Global University",
+        }
+    if playbook_id == "foreign_worker" and document_type == DocumentType.WORKPLACE_CONFIRMATION:
+        return {
+            "employee_name": "Maria Santos",
+            "employer_name": "JB Mobility",
+            "workplace_address": "Jeonju",
+        }
+    if playbook_id == "foreign_worker" and document_type == DocumentType.RESIDENCE_PROOF:
+        return {
+            "resident_name": "Maria Santos",
+            "address": "Jeonju",
+            "issuer_or_landlord": "JB Mobility Residence Desk",
+        }
+    return {"full_name": sample_applicant(playbook_id).full_name}
+
+
 def _doc(document_id: str, document_type: DocumentType, values: dict[str, str]) -> ParsedDocument:
     return ParsedDocument(
         document_id=document_id,
@@ -92,4 +127,3 @@ def _doc(document_id: str, document_type: DocumentType, values: dict[str, str]) 
             for name, value in values.items()
         ],
     )
-

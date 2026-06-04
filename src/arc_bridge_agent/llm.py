@@ -13,6 +13,7 @@ from arc_bridge_agent.schemas import (
     EvidenceComparisonDraft,
     ExtractedField,
     IntentClassification,
+    LLMOutputBase,
     OfficerReviewSummaryDraft,
     PlaybookConfig,
     RecoveryActionDraft,
@@ -21,6 +22,7 @@ from arc_bridge_agent.schemas import (
 )
 
 PROMPT_VERSION = "1.0.0"
+OPENAI_TIMEOUT_SECONDS = 45.0
 
 
 class EvidenceReasoningClient:
@@ -32,7 +34,10 @@ class EvidenceReasoningClient:
 
     def __init__(self, config: AppConfig):
         self.config = config
-        self.client = OpenAI(api_key=config.openai_api_key)
+        self.client = OpenAI(
+            api_key=config.openai_api_key,
+            timeout=OPENAI_TIMEOUT_SECONDS,
+        )
 
     def classify_transaction_intent(
         self,
@@ -58,14 +63,19 @@ User text:
             intent = playbook.primary_transaction_purposes[0]
         confidence = float(data.get("confidence", 0.5))
         confidence = min(max(confidence, 0.0), 1.0)
-        return IntentClassification(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            intent=intent,
-            confidence=confidence,
-            rationale=str(data.get("rationale", "classified from user text")),
-            source_refs=["user_text"],
+        return _guarded_output(
+            IntentClassification(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                intent=intent,
+                confidence=confidence,
+                rationale=str(data.get("rationale", "classified from user text")),
+                source_refs=["user_text"],
+            ),
+            safe_updates={
+                "rationale": "Intent classified for rule evaluation without a final financial decision."
+            },
         )
 
     def draft_document_fields(
@@ -99,16 +109,19 @@ Text:
             for item in data.get("field_candidates", [])
             if item.get("field_name") and item.get("value")
         ]
-        return DocumentFieldExtractionDraft(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            confidence=float(data.get("confidence", 0.5)),
-            rationale=str(data.get("rationale", "field candidates extracted from text")),
-            source_refs=_string_refs_from_llm(data.get("source_refs", [document_id])),
-            document_id=document_id,
-            document_type=document_type,
-            field_candidates=field_candidates,
+        return _guarded_output(
+            DocumentFieldExtractionDraft(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=float(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "field candidates extracted from text")),
+                source_refs=_string_refs_from_llm(data.get("source_refs", [document_id])),
+                document_id=document_id,
+                document_type=document_type,
+                field_candidates=field_candidates,
+            ),
+            safe_updates={"rationale": "Field candidates extracted for rule validation."},
         )
 
     def compare_evidence(
@@ -127,17 +140,23 @@ Comparison type: {comparison_type}
 Values: {json.dumps(values, ensure_ascii=False)}
 """
         data = self._generate_json(prompt)
-        return EvidenceComparisonDraft(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            confidence=float(data.get("confidence", 0.5)),
-            rationale=str(data.get("rationale", "evidence values compared")),
-            source_refs=_string_refs_from_llm(data.get("source_refs", list(values))),
-            comparison_type=comparison_type,
-            explanation=str(data.get("explanation", "")),
-            matched=bool(data.get("matched", False)),
-            requires_officer_review=bool(data.get("requires_officer_review", True)),
+        return _guarded_output(
+            EvidenceComparisonDraft(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=float(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "evidence values compared")),
+                source_refs=_string_refs_from_llm(data.get("source_refs", list(values))),
+                comparison_type=comparison_type,
+                explanation=str(data.get("explanation", "")),
+                matched=bool(data.get("matched", False)),
+                requires_officer_review=bool(data.get("requires_officer_review", True)),
+            ),
+            safe_updates={
+                "explanation": "Evidence differences require bank officer review.",
+                "rationale": "Evidence comparison prepared without a final financial decision.",
+            },
         )
 
     def generate_supplement_request(
@@ -166,20 +185,26 @@ Rules:
 Return strict JSON with keys: message, requested_documents, related_findings, confidence, rationale, source_refs.
 """
         data = self._generate_json(prompt)
-        return SupplementRequestDraft(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            confidence=float(data.get("confidence", 0.5)),
-            rationale=str(data.get("rationale", "supplement request generated from findings")),
-            source_refs=_string_refs_from_llm(
-                data.get("source_refs", [finding.finding_id for finding in findings])
+        return _guarded_output(
+            SupplementRequestDraft(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=float(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "supplement request generated from findings")),
+                source_refs=_string_refs_from_llm(
+                    data.get("source_refs", [finding.finding_id for finding in findings])
+                ),
+                message=str(data.get("message", "")),
+                requested_documents=_document_types_from_llm(data.get("requested_documents", [])),
+                related_findings=_string_refs_from_llm(
+                    data.get("related_findings", [finding.finding_id for finding in findings])
+                ),
             ),
-            message=str(data.get("message", "")),
-            requested_documents=_document_types_from_llm(data.get("requested_documents", [])),
-            related_findings=_string_refs_from_llm(
-                data.get("related_findings", [finding.finding_id for finding in findings])
-            ),
+            safe_updates={
+                "message": "Additional information is required for bank officer review.",
+                "rationale": "Guarded supplement request generated from rule findings.",
+            },
         )
 
     def generate_officer_summary(
@@ -198,22 +223,28 @@ Mention evidence gaps, officer checkpoints, and uncertainty. Do not approve or r
 Return strict JSON with keys: summary, officer_checkpoints, finding_ids, confidence, rationale, source_refs.
 """
         data = self._generate_json(prompt)
-        return OfficerReviewSummaryDraft(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            confidence=float(data.get("confidence", 0.5)),
-            rationale=str(data.get("rationale", "officer summary generated from findings")),
-            source_refs=_string_refs_from_llm(
-                data.get("source_refs", [finding.finding_id for finding in findings])
+        return _guarded_output(
+            OfficerReviewSummaryDraft(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=float(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "officer summary generated from findings")),
+                source_refs=_string_refs_from_llm(
+                    data.get("source_refs", [finding.finding_id for finding in findings])
+                ),
+                summary=str(data.get("summary", "")),
+                officer_checkpoints=_string_refs_from_llm(
+                    data.get("officer_checkpoints", playbook.officer_checkpoints)
+                ),
+                finding_ids=_string_refs_from_llm(
+                    data.get("finding_ids", [finding.finding_id for finding in findings])
+                ),
             ),
-            summary=str(data.get("summary", "")),
-            officer_checkpoints=_string_refs_from_llm(
-                data.get("officer_checkpoints", playbook.officer_checkpoints)
-            ),
-            finding_ids=_string_refs_from_llm(
-                data.get("finding_ids", [finding.finding_id for finding in findings])
-            ),
+            safe_updates={
+                "summary": "Rule findings and evidence should be reviewed by a bank officer.",
+                "rationale": "Guarded officer summary generated from rule findings.",
+            },
         )
 
     def generate_recovery_explanation(
@@ -237,17 +268,27 @@ Rules:
 Return strict JSON with keys: explanation, actions, risk_signals, confidence, rationale, source_refs.
 """
         data = self._generate_json(prompt)
-        returned_actions = [action for action in data.get("actions", allowed_actions) if action in allowed_actions]
-        return RecoveryActionDraft(
-            case_id=case_id,
-            prompt_version=PROMPT_VERSION,
-            model=self.config.openai_model,
-            confidence=float(data.get("confidence", 0.5)),
-            rationale=str(data.get("rationale", "recovery explanation generated from rule result")),
-            source_refs=_string_refs_from_llm(data.get("source_refs", [])),
-            explanation=str(data.get("explanation", "")),
-            actions=_string_refs_from_llm(returned_actions),
-            risk_signals=_string_refs_from_llm(data.get("risk_signals", risk_signals)),
+        returned_actions = [
+            action
+            for action in _string_refs_from_llm(data.get("actions", allowed_actions))
+            if action in allowed_actions
+        ]
+        return _guarded_output(
+            RecoveryActionDraft(
+                case_id=case_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=float(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "recovery explanation generated from rule result")),
+                source_refs=_string_refs_from_llm(data.get("source_refs", [])),
+                explanation=str(data.get("explanation", "")),
+                actions=_string_refs_from_llm(returned_actions),
+                risk_signals=_string_refs_from_llm(data.get("risk_signals", risk_signals)),
+            ),
+            safe_updates={
+                "explanation": "Additional review is required for this transaction exception.",
+                "rationale": "Guarded recovery explanation generated from rule results.",
+            },
         )
 
     def _generate_text(self, prompt: str) -> str:
@@ -307,6 +348,12 @@ def _document_type_value(value: Any) -> str | None:
                 normalized_name = normalized_name[: -len("_document")]
             return normalized_name
     return None
+
+
+def _guarded_output(output: LLMOutputBase, *, safe_updates: dict[str, Any]):
+    if output.prohibited_decision_claims:
+        return output.model_copy(update=safe_updates)
+    return output
 
 
 def _string_refs_from_llm(values: Any) -> list[str]:
