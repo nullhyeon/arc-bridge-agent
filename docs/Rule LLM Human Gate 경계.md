@@ -161,3 +161,7 @@ Officer decision:
 이걸로 Agent 설계의 큰 축은 거의 완성됐어.
 
 다음으로는 **Agent 설계 전체를 제출용 섹션으로 정리**하거나, 더 깊게 가려면 **API/DB/화면 설계**로 넘어갈 수 있어.
+
+**구현 기준 문서**
+
+Rule ID, route key, LLM structured output schema, Human Gate decision enum, audit event 이름의 최종 구현 기준은 `docs/agent 구현 계약서.md`를 따른다. 이 문서는 책임 경계를 설명하고, 구현 계약서는 코드와 테스트가 따라야 할 구체 이름과 상태 전이 조건을 고정한다.

@@ -234,3 +234,7 @@ route_after_exception
 정착금융 세부 노드를 추가할 때도 Playbook별 전용 노드는 만들지 않는다. 예를 들어 `classify_student_deposit_exception`, `classify_worker_remittance_exception`처럼 나누지 않고, `classify_transaction_exception`이 `playbook_id`, `purpose_id`, `transaction_event`, `settlement_mode.transaction_purposes`를 읽어 다르게 판단한다.
 
 이 구간에서 LLM은 거래 예외의 금융적 최종 판단을 하지 않고, Rule/Sandbox 기반 finding을 고객 안내문, 보완 질문, 담당자 검토 패킷으로 재구성한다. 담당자 결정이 필요한 경우 `wait_for_exception_review`에서 멈추고, `apply_exception_decision`만 최종 상태를 반영한다.
+
+**구현 기준 문서**
+
+구현 시 node 이름, route key, schema, audit event의 최종 기준은 `docs/agent 구현 계약서.md`를 따른다. 이 문서는 흐름과 설계 의도를 설명하고, 구현 계약서는 `/goal` 실행 시 흔들리지 않아야 하는 이름과 입출력 계약을 고정한다.
