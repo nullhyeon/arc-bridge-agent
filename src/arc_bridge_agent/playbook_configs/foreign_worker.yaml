@@ -1,0 +1,87 @@
+playbook_id: foreign_worker
+version: "1.0.0"
+display_name: "Foreign Worker Pre-ARC Onboarding"
+candidate_conditions:
+  self_declared_purposes: [work]
+  accepted_visa_types: [E-7, E-9, E-10, H-2]
+  required_evidence_signals: [employment_contract]
+accepted_visa_types: [E-7, E-9, E-10, H-2]
+required_documents:
+  - document_type: passport
+    purpose: identity
+  - document_type: visa
+    purpose: stay_status
+  - document_type: employment_contract
+    purpose: stay_purpose
+  - document_type: workplace_confirmation
+    purpose: employer_verification
+  - document_type: residence_proof
+    purpose: residence
+field_extraction:
+  passport: [full_name, birth_date, nationality, passport_number, expiry_date]
+  visa: [full_name, birth_date, visa_type, expiry_date]
+  employment_contract: [employee_name, employer_name, workplace, salary_amount, contract_start, contract_end]
+  workplace_confirmation: [employee_name, employer_name, workplace_address]
+  residence_proof: [resident_name, address, start_date, issuer_or_landlord]
+primary_transaction_purposes:
+  - salary_receipt
+  - housing_deposit
+  - monthly_rent
+  - living_expense
+  - overseas_remittance
+transaction_purposes:
+  salary_receipt:
+    display_name: "Salary receipt"
+    required_evidence: [employment_contract, workplace_confirmation]
+    risk_signals: [salary_payer_unknown, third_party_salary_receipt]
+    recovery_actions: [request_salary_payer_confirmation, verify_employer, officer_review]
+  housing_deposit:
+    display_name: "Housing deposit"
+    required_evidence: [lease_contract, landlord_account]
+    risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
+    recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
+  monthly_rent:
+    display_name: "Monthly rent"
+    required_evidence: [lease_contract]
+    risk_signals: [recipient_mismatch, missing_lease_contract]
+    recovery_actions: [request_lease_contract, verify_recipient, officer_review]
+  living_expense:
+    display_name: "Living expense"
+    required_evidence: [residence_proof]
+    risk_signals: [repeated_high_amount]
+    recovery_actions: [officer_review]
+  overseas_remittance:
+    display_name: "Overseas remittance"
+    required_evidence: [employment_contract]
+    risk_signals: [repeated_overseas_remittance, unclear_recipient]
+    recovery_actions: [request_remittance_purpose, officer_review]
+key_risk_signals:
+  - employer_mismatch
+  - visa_purpose_mismatch
+  - salary_payer_unknown
+  - third_party_salary_receipt
+  - residence_proof_missing
+  - repeated_overseas_remittance
+  - limit_exceeded
+default_recovery_actions:
+  - request_employment_contract
+  - verify_employer
+  - request_salary_payer_confirmation
+  - request_remittance_purpose
+  - officer_review
+allowed_action_set:
+  - request_employment_contract
+  - verify_employer
+  - request_salary_payer_confirmation
+  - request_remittance_purpose
+  - request_lease_contract
+  - verify_recipient
+  - split_payment_guidance
+  - officer_review
+officer_checkpoints:
+  - verify_employer
+  - verify_workplace
+  - verify_salary_payer
+  - verify_residence_evidence
+  - verify_remittance_purpose
+

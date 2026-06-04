@@ -1,0 +1,79 @@
+playbook_id: student
+version: "1.0.0"
+display_name: "Student Pre-ARC Onboarding"
+candidate_conditions:
+  self_declared_purposes: [study]
+  accepted_visa_types: [D-2, D-4]
+  required_evidence_signals: [admission_letter, tuition_invoice]
+accepted_visa_types: [D-2, D-4]
+required_documents:
+  - document_type: passport
+    purpose: identity
+  - document_type: visa
+    purpose: stay_status
+  - document_type: admission_letter
+    purpose: stay_purpose
+  - document_type: tuition_invoice
+    purpose: tuition
+  - document_type: residence_proof
+    purpose: residence
+field_extraction:
+  passport: [full_name, birth_date, nationality, passport_number, expiry_date]
+  visa: [full_name, birth_date, visa_type, expiry_date]
+  admission_letter: [student_name, school_name, program_name, admission_date]
+  tuition_invoice: [student_name, school_name, amount, due_date, payee_name, payee_account]
+  residence_proof: [resident_name, address, start_date, issuer_or_landlord]
+primary_transaction_purposes:
+  - tuition
+  - dormitory_fee
+  - housing_deposit
+  - living_expense
+transaction_purposes:
+  tuition:
+    display_name: "Tuition payment"
+    required_evidence: [tuition_invoice, admission_letter]
+    risk_signals: [unknown_payee, amount_exceeds_invoice]
+    recovery_actions: [request_tuition_invoice, officer_review]
+  dormitory_fee:
+    display_name: "Dormitory fee"
+    required_evidence: [admission_letter, residence_proof]
+    risk_signals: [unknown_payee, missing_residence_proof]
+    recovery_actions: [request_residence_proof, officer_review]
+  housing_deposit:
+    display_name: "Housing deposit"
+    required_evidence: [lease_contract, landlord_account]
+    risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
+    recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
+  living_expense:
+    display_name: "Living expense"
+    required_evidence: [residence_proof]
+    risk_signals: [repeated_high_amount, unclear_sender]
+    recovery_actions: [request_sender_relationship, officer_review]
+key_risk_signals:
+  - name_mismatch
+  - residence_proof_missing
+  - tuition_payee_unknown
+  - recipient_mismatch
+  - limit_exceeded
+  - missing_lease_contract
+default_recovery_actions:
+  - request_residence_proof
+  - request_name_difference_explanation
+  - request_lease_contract
+  - verify_recipient
+  - officer_review
+allowed_action_set:
+  - request_residence_proof
+  - request_name_difference_explanation
+  - request_tuition_invoice
+  - request_lease_contract
+  - verify_recipient
+  - split_payment_guidance
+  - request_sender_relationship
+  - officer_review
+officer_checkpoints:
+  - verify_school_name
+  - verify_name_order_difference
+  - verify_residence_evidence
+  - verify_transaction_purpose
+
