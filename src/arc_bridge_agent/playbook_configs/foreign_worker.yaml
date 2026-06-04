@@ -29,32 +29,81 @@ primary_transaction_purposes:
   - monthly_rent
   - living_expense
   - overseas_remittance
-transaction_purposes:
-  salary_receipt:
-    display_name: "Salary receipt"
-    required_evidence: [employment_contract, workplace_confirmation]
-    risk_signals: [salary_payer_unknown, third_party_salary_receipt]
-    recovery_actions: [request_salary_payer_confirmation, verify_employer, officer_review]
-  housing_deposit:
-    display_name: "Housing deposit"
-    required_evidence: [lease_contract, landlord_account]
-    risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
-    recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
-  monthly_rent:
-    display_name: "Monthly rent"
-    required_evidence: [lease_contract]
-    risk_signals: [recipient_mismatch, missing_lease_contract]
-    recovery_actions: [request_lease_contract, verify_recipient, officer_review]
-  living_expense:
-    display_name: "Living expense"
-    required_evidence: [residence_proof]
-    risk_signals: [repeated_high_amount]
-    recovery_actions: [officer_review]
-  overseas_remittance:
-    display_name: "Overseas remittance"
-    required_evidence: [employment_contract]
-    risk_signals: [repeated_overseas_remittance, unclear_recipient]
-    recovery_actions: [request_remittance_purpose, officer_review]
+settlement_mode:
+  duration_weeks: 8
+  transaction_purposes:
+    salary_receipt:
+      purpose_id: salary_receipt
+      display_name: "Salary receipt"
+      expected_week: 1
+      expected_amount_range:
+        min: 500000
+        max: 5000000
+        currency: KRW
+      required_evidence: [employment_contract, workplace_confirmation]
+      allowed_payees:
+        source: linked_evidence
+        fields: [employment_contract.employer_name, workplace_confirmation.employer_name]
+      risk_signals: [salary_payer_unknown, third_party_salary_receipt]
+      recovery_actions: [request_salary_payer_confirmation, verify_employer, officer_review]
+      human_gate_triggers: [salary_payer_unknown, third_party_salary_receipt]
+    housing_deposit:
+      purpose_id: housing_deposit
+      display_name: "Housing deposit"
+      expected_week: 2
+      expected_amount_range:
+        min: 1000000
+        max: 10000000
+        currency: KRW
+      required_evidence: [lease_contract, landlord_account]
+      allowed_payees:
+        source: linked_evidence
+        fields: [lease_contract.landlord_name, landlord_account.account_holder]
+      risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
+      recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
+      human_gate_triggers: [limit_exceeded, recipient_mismatch, missing_lease_contract]
+    monthly_rent:
+      purpose_id: monthly_rent
+      display_name: "Monthly rent"
+      expected_week: 4
+      expected_amount_range:
+        min: 200000
+        max: 2000000
+        currency: KRW
+      required_evidence: [lease_contract]
+      allowed_payees:
+        source: linked_evidence
+        fields: [lease_contract.landlord_name]
+      risk_signals: [recipient_mismatch, missing_lease_contract]
+      recovery_actions: [request_lease_contract, verify_recipient, officer_review]
+      human_gate_triggers: [recipient_mismatch, missing_lease_contract]
+    living_expense:
+      purpose_id: living_expense
+      display_name: "Living expense"
+      expected_week: 3
+      expected_amount_range:
+        min: 100000
+        max: 2000000
+        currency: KRW
+      required_evidence: [residence_proof]
+      risk_signals: [repeated_high_amount]
+      recovery_actions: [officer_review]
+      human_gate_triggers: [repeated_high_amount]
+    overseas_remittance:
+      purpose_id: overseas_remittance
+      display_name: "Overseas remittance"
+      expected_week: 6
+      expected_amount_range:
+        min: 100000
+        max: 3000000
+        currency: KRW
+      required_evidence: [employment_contract]
+      allowed_payees:
+        source: customer_explanation
+        fields: [remittance_purpose, recipient_relationship]
+      risk_signals: [repeated_overseas_remittance, unclear_recipient, missing_remittance_purpose]
+      recovery_actions: [request_remittance_purpose, officer_review]
+      human_gate_triggers: [missing_remittance_purpose, repeated_overseas_remittance]
 key_risk_signals:
   - employer_mismatch
   - visa_purpose_mismatch
@@ -84,4 +133,3 @@ officer_checkpoints:
   - verify_salary_payer
   - verify_residence_evidence
   - verify_remittance_purpose
-

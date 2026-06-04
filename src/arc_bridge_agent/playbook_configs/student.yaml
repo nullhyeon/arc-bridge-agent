@@ -28,27 +28,66 @@ primary_transaction_purposes:
   - dormitory_fee
   - housing_deposit
   - living_expense
-transaction_purposes:
-  tuition:
-    display_name: "Tuition payment"
-    required_evidence: [tuition_invoice, admission_letter]
-    risk_signals: [unknown_payee, amount_exceeds_invoice]
-    recovery_actions: [request_tuition_invoice, officer_review]
-  dormitory_fee:
-    display_name: "Dormitory fee"
-    required_evidence: [admission_letter, residence_proof]
-    risk_signals: [unknown_payee, missing_residence_proof]
-    recovery_actions: [request_residence_proof, officer_review]
-  housing_deposit:
-    display_name: "Housing deposit"
-    required_evidence: [lease_contract, landlord_account]
-    risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
-    recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
-  living_expense:
-    display_name: "Living expense"
-    required_evidence: [residence_proof]
-    risk_signals: [repeated_high_amount, unclear_sender]
-    recovery_actions: [request_sender_relationship, officer_review]
+settlement_mode:
+  duration_weeks: 8
+  transaction_purposes:
+    tuition:
+      purpose_id: tuition
+      display_name: "Tuition payment"
+      expected_week: 1
+      expected_amount_range:
+        min: 1000000
+        max: 7000000
+        currency: KRW
+      required_evidence: [tuition_invoice, admission_letter]
+      allowed_payees:
+        source: linked_evidence
+        fields: [tuition_invoice.payee_name, admission_letter.school_name]
+      risk_signals: [unknown_payee, amount_exceeds_invoice]
+      recovery_actions: [request_tuition_invoice, officer_review]
+      human_gate_triggers: [unknown_payee, amount_exceeds_invoice]
+    dormitory_fee:
+      purpose_id: dormitory_fee
+      display_name: "Dormitory fee"
+      expected_week: 1
+      expected_amount_range:
+        min: 300000
+        max: 3000000
+        currency: KRW
+      required_evidence: [admission_letter, residence_proof]
+      allowed_payees:
+        source: linked_evidence
+        fields: [admission_letter.school_name, residence_proof.issuer_or_landlord]
+      risk_signals: [unknown_payee, missing_residence_proof]
+      recovery_actions: [request_residence_proof, officer_review]
+      human_gate_triggers: [unknown_payee, missing_residence_proof]
+    housing_deposit:
+      purpose_id: housing_deposit
+      display_name: "Housing deposit"
+      expected_week: 2
+      expected_amount_range:
+        min: 1000000
+        max: 10000000
+        currency: KRW
+      required_evidence: [lease_contract, landlord_account]
+      allowed_payees:
+        source: linked_evidence
+        fields: [lease_contract.landlord_name, landlord_account.account_holder]
+      risk_signals: [recipient_mismatch, limit_exceeded, missing_lease_contract]
+      recovery_actions: [request_lease_contract, verify_recipient, split_payment_guidance, officer_review]
+      human_gate_triggers: [limit_exceeded, recipient_mismatch, missing_lease_contract]
+    living_expense:
+      purpose_id: living_expense
+      display_name: "Living expense"
+      expected_week: 3
+      expected_amount_range:
+        min: 100000
+        max: 2000000
+        currency: KRW
+      required_evidence: [residence_proof]
+      risk_signals: [repeated_high_amount, unclear_sender]
+      recovery_actions: [request_sender_relationship, officer_review]
+      human_gate_triggers: [repeated_high_amount]
 key_risk_signals:
   - name_mismatch
   - residence_proof_missing
@@ -76,4 +115,3 @@ officer_checkpoints:
   - verify_name_order_difference
   - verify_residence_evidence
   - verify_transaction_purpose
-

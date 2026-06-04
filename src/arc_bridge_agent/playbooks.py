@@ -7,9 +7,11 @@ from typing import Any
 import yaml
 
 from arc_bridge_agent.schemas import (
+    AmountRange,
     DocumentType,
     PlaybookConfig,
     RequiredDocument,
+    SettlementModeConfig,
     TransactionPurposeConfig,
 )
 
@@ -27,15 +29,19 @@ def _build_config(data: dict[str, Any]) -> PlaybookConfig:
         )
         for item in data.get("required_documents", [])
     ]
+    settlement_payload = data.get("settlement_mode", {})
+    raw_transaction_purposes = settlement_payload.get(
+        "transaction_purposes",
+        data.get("transaction_purposes", {}),
+    )
     transaction_purposes = {
-        purpose: TransactionPurposeConfig(
-            display_name=payload.get("display_name", purpose),
-            required_evidence=[_document_type(value) for value in payload.get("required_evidence", [])],
-            risk_signals=payload.get("risk_signals", []),
-            recovery_actions=payload.get("recovery_actions", []),
-        )
-        for purpose, payload in data.get("transaction_purposes", {}).items()
+        purpose: _build_transaction_purpose(purpose, payload)
+        for purpose, payload in raw_transaction_purposes.items()
     }
+    settlement_mode = SettlementModeConfig(
+        duration_weeks=settlement_payload.get("duration_weeks", 8),
+        transaction_purposes=transaction_purposes,
+    )
     return PlaybookConfig(
         playbook_id=data["playbook_id"],
         version=str(data["version"]),
@@ -45,11 +51,31 @@ def _build_config(data: dict[str, Any]) -> PlaybookConfig:
         required_documents=required_documents,
         field_extraction=data.get("field_extraction", {}),
         primary_transaction_purposes=data.get("primary_transaction_purposes", []),
+        settlement_mode=settlement_mode,
         transaction_purposes=transaction_purposes,
         key_risk_signals=data.get("key_risk_signals", []),
         default_recovery_actions=data.get("default_recovery_actions", []),
         allowed_action_set=data.get("allowed_action_set", []),
         officer_checkpoints=data.get("officer_checkpoints", []),
+    )
+
+
+def _build_transaction_purpose(purpose: str, payload: dict[str, Any]) -> TransactionPurposeConfig:
+    amount_payload = payload.get("expected_amount_range", {})
+    return TransactionPurposeConfig(
+        purpose_id=payload.get("purpose_id", purpose),
+        display_name=payload.get("display_name", purpose),
+        expected_week=int(payload.get("expected_week", 1)),
+        expected_amount_range=AmountRange(
+            min=int(amount_payload.get("min", 0)),
+            max=int(amount_payload.get("max", 0)),
+            currency=amount_payload.get("currency", "KRW"),
+        ),
+        required_evidence=[_document_type(value) for value in payload.get("required_evidence", [])],
+        allowed_payees=payload.get("allowed_payees", {}),
+        risk_signals=payload.get("risk_signals", []),
+        recovery_actions=payload.get("recovery_actions", []),
+        human_gate_triggers=payload.get("human_gate_triggers", []),
     )
 
 
@@ -65,4 +91,3 @@ def load_playbook(playbook_id: str) -> PlaybookConfig:
 
 def load_all_playbooks() -> list[PlaybookConfig]:
     return [load_playbook("student"), load_playbook("foreign_worker")]
-

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -55,6 +56,66 @@ class OfficerDecision(str, Enum):
     APPROVED_CONVERSION = "APPROVED_CONVERSION"
 
 
+class SettlementStatus(str, Enum):
+    ACTIVE = "ACTIVE"
+    WAITING_REVIEW = "WAITING_REVIEW"
+    COMPLETED = "COMPLETED"
+    TERMINATED = "TERMINATED"
+
+
+class TransactionPurposeStatus(str, Enum):
+    PLANNED = "PLANNED"
+    EVIDENCE_MISSING = "EVIDENCE_MISSING"
+    READY = "READY"
+    EXCEPTION = "EXCEPTION"
+    WAITING_REVIEW = "WAITING_REVIEW"
+    RESOLVED = "RESOLVED"
+
+
+class TransactionEventType(str, Enum):
+    TRANSFER = "TRANSFER"
+    DEPOSIT = "DEPOSIT"
+    REMITTANCE = "REMITTANCE"
+    CARD_PAYMENT = "CARD_PAYMENT"
+
+
+class TransactionSandboxResult(str, Enum):
+    SUCCESS = "SUCCESS"
+    FAILED = "FAILED"
+    PENDING_REVIEW = "PENDING_REVIEW"
+
+
+class ExceptionDecision(str, Enum):
+    APPROVE_EXCEPTION = "APPROVE_EXCEPTION"
+    REQUEST_SUPPLEMENT = "REQUEST_SUPPLEMENT"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+    REJECT_TRANSACTION = "REJECT_TRANSACTION"
+
+
+class ConversionDecision(str, Enum):
+    APPROVED_CONVERSION = "APPROVED_CONVERSION"
+    REQUEST_SUPPLEMENT = "REQUEST_SUPPLEMENT"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+    REJECTED = "REJECTED"
+
+
+class RouteKey(str, Enum):
+    SUPPLEMENT_REQUIRED = "supplement_required"
+    OFFICER_REVIEW_REQUIRED = "officer_review_required"
+    MANUAL_REVIEW_REQUIRED = "manual_review_required"
+    REVIEW_READY = "review_ready"
+    REQUEST_SUPPLEMENT = "request_supplement"
+    MANUAL_REVIEW = "manual_review"
+    REJECTED = "rejected"
+    APPROVED_LIMITED_ACCOUNT = "approved_limited_account"
+    TRANSACTION_NORMAL = "transaction_normal"
+    USER_SUPPLEMENT_REQUIRED = "user_supplement_required"
+    CONVERSION_APPROVED = "conversion_approved"
+    CONVERSION_SUPPLEMENT_REQUIRED = "conversion_supplement_required"
+    CONVERSION_MANUAL_REVIEW = "conversion_manual_review"
+    CONVERSION_REJECTED = "conversion_rejected"
+
+
 class ExtractedField(BaseModel):
     document_id: str
     document_type: DocumentType
@@ -88,16 +149,19 @@ class DocumentMetadata(BaseModel):
 
 
 class ValidationFinding(BaseModel):
+    finding_id: str = Field(default_factory=lambda: f"finding-{uuid4().hex[:8]}")
     finding_type: str
     severity: str
     message: str
     rule_id: str
     rule_version: str
+    default_route: RouteKey | str = RouteKey.REVIEW_READY
     affected_documents: list[str] = Field(default_factory=list)
     affected_fields: list[str] = Field(default_factory=list)
     evidence_refs: list[str] = Field(default_factory=list)
     recommended_action: str
     requires_officer_review: bool = False
+    requires_manual_review: bool = False
 
 
 class ApplicantSummary(BaseModel):
@@ -127,11 +191,27 @@ class RequiredDocument(BaseModel):
     required: bool = True
 
 
+class AmountRange(BaseModel):
+    min: int = 0
+    max: int = 0
+    currency: str = "KRW"
+
+
 class TransactionPurposeConfig(BaseModel):
+    purpose_id: str
     display_name: str
+    expected_week: int = Field(ge=1, le=8)
+    expected_amount_range: AmountRange = Field(default_factory=AmountRange)
     required_evidence: list[DocumentType] = Field(default_factory=list)
+    allowed_payees: dict[str, Any] = Field(default_factory=dict)
     risk_signals: list[str] = Field(default_factory=list)
     recovery_actions: list[str] = Field(default_factory=list)
+    human_gate_triggers: list[str] = Field(default_factory=list)
+
+
+class SettlementModeConfig(BaseModel):
+    duration_weeks: int = 8
+    transaction_purposes: dict[str, TransactionPurposeConfig] = Field(default_factory=dict)
 
 
 class PlaybookConfig(BaseModel):
@@ -143,6 +223,7 @@ class PlaybookConfig(BaseModel):
     required_documents: list[RequiredDocument] = Field(default_factory=list)
     field_extraction: dict[str, list[str]] = Field(default_factory=dict)
     primary_transaction_purposes: list[str] = Field(default_factory=list)
+    settlement_mode: SettlementModeConfig = Field(default_factory=SettlementModeConfig)
     transaction_purposes: dict[str, TransactionPurposeConfig] = Field(default_factory=dict)
     key_risk_signals: list[str] = Field(default_factory=list)
     default_recovery_actions: list[str] = Field(default_factory=list)
@@ -185,10 +266,37 @@ class LimitedAccountState(BaseModel):
     weekly_limit: int
 
 
+class SettlementTimelineItem(BaseModel):
+    week: int = Field(ge=1, le=8)
+    focus: str
+    purpose_id: str | None = None
+    required_evidence: list[DocumentType] = Field(default_factory=list)
+
+
+class TransactionPurposeState(BaseModel):
+    purpose_id: str
+    display_name: str
+    expected_week: int = Field(ge=1, le=8)
+    expected_amount_range: AmountRange = Field(default_factory=AmountRange)
+    required_evidence: list[DocumentType] = Field(default_factory=list)
+    linked_documents: list[str] = Field(default_factory=list)
+    allowed_payees: dict[str, Any] = Field(default_factory=dict)
+    risk_signals: list[str] = Field(default_factory=list)
+    recovery_actions: list[str] = Field(default_factory=list)
+    human_gate_triggers: list[str] = Field(default_factory=list)
+    status: TransactionPurposeStatus = TransactionPurposeStatus.PLANNED
+
+
 class SettlementPlan(BaseModel):
+    case_id: str | None = None
+    playbook_id: str | None = None
     duration_weeks: int = 8
-    transaction_purposes: list[str] = Field(default_factory=list)
-    timeline: list[dict[str, Any]] = Field(default_factory=list)
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+    transaction_purposes: list[str] | list[TransactionPurposeState] = Field(default_factory=list)
+    timeline: list[dict[str, Any]] | list[SettlementTimelineItem] = Field(default_factory=list)
+    active_risk_signals: list[str] = Field(default_factory=list)
+    status: SettlementStatus = SettlementStatus.ACTIVE
 
 
 class TransactionEvent(BaseModel):
@@ -203,9 +311,14 @@ class TransactionEvent(BaseModel):
 
 class TransactionExceptionResult(BaseModel):
     transaction_id: str
+    event_id: str | None = None
+    purpose_id: str | None = None
+    default_route: RouteKey | str = RouteKey.TRANSACTION_NORMAL
     risk_signals: list[str] = Field(default_factory=list)
     recommended_actions: list[str] = Field(default_factory=list)
+    findings: list[TransactionExceptionFinding] = Field(default_factory=list)
     requires_officer_review: bool = False
+    requires_manual_review: bool = False
 
 
 class RecoveryAction(BaseModel):
@@ -215,11 +328,65 @@ class RecoveryAction(BaseModel):
     explanation: str
 
 
+class TransactionEvidenceCheck(BaseModel):
+    check_id: str = Field(default_factory=lambda: f"evidence-check-{uuid4().hex[:8]}")
+    event_id: str
+    purpose_id: str
+    required_evidence: list[DocumentType] = Field(default_factory=list)
+    linked_documents: list[str] = Field(default_factory=list)
+    missing_evidence: list[DocumentType] = Field(default_factory=list)
+    default_route: RouteKey | str = RouteKey.TRANSACTION_NORMAL
+
+
+class TransactionExceptionFinding(BaseModel):
+    finding_id: str = Field(default_factory=lambda: f"tx-finding-{uuid4().hex[:8]}")
+    finding_type: str
+    severity: str
+    message: str
+    rule_id: str
+    rule_version: str
+    default_route: RouteKey | str
+    evidence_refs: list[str] = Field(default_factory=list)
+    recommended_action: str
+    requires_officer_review: bool = False
+    requires_manual_review: bool = False
+
+
+class ExceptionReviewPacket(BaseModel):
+    packet_id: str
+    case_id: str
+    event_id: str
+    findings: list[TransactionExceptionFinding] = Field(default_factory=list)
+    recommended_actions: list[str] = Field(default_factory=list)
+    summary: str
+    evidence_refs: list[str] = Field(default_factory=list)
+
+
+class ExceptionReviewDecision(BaseModel):
+    decision_id: str
+    case_id: str
+    event_id: str
+    decision: ExceptionDecision
+    officer_notes: str = ""
+    required_followups: list[str] = Field(default_factory=list)
+    decided_by: str = "officer-demo"
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class ConversionPacket(BaseModel):
     packet_id: str
     case_id: str
     comparison_result: str
     officer_checkpoints: list[str] = Field(default_factory=list)
+
+
+class ConversionDecisionRecord(BaseModel):
+    decision_id: str
+    case_id: str
+    decision: ConversionDecision
+    decision_reason: str
+    decided_by: str = "officer-demo"
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class AuditEvent(BaseModel):
@@ -250,9 +417,14 @@ class CaseState(BaseModel):
     limited_account: LimitedAccountState | None = None
     settlement_plan: SettlementPlan | None = None
     transaction_events: list[TransactionEvent] = Field(default_factory=list)
+    transaction_evidence_checks: list[TransactionEvidenceCheck] = Field(default_factory=list)
+    transaction_exception_results: list[TransactionExceptionResult] = Field(default_factory=list)
     recovery_actions: list[RecoveryAction] = Field(default_factory=list)
+    exception_review_packets: list[ExceptionReviewPacket] = Field(default_factory=list)
+    exception_review_decisions: list[ExceptionReviewDecision] = Field(default_factory=list)
     arc_document: ParsedDocument | None = None
     conversion_packet: ConversionPacket | None = None
+    conversion_decision: ConversionDecisionRecord | None = None
     audit_refs: list[str] = Field(default_factory=list)
 
 
