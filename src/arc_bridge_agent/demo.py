@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from arc_bridge_agent.audit import JsonlAuditLogger
-from arc_bridge_agent.config import AppConfig
+from arc_bridge_agent.config import AppConfig, MissingConfigurationError
 from arc_bridge_agent.graph import run_demo_case
 
 
@@ -25,7 +25,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--audit-log", default="data/audit_events.jsonl")
     args = parser.parse_args(argv)
 
-    config = AppConfig.from_env()
+    try:
+        config = AppConfig.from_env()
+    except MissingConfigurationError as exc:
+        parser.exit(2, f"arc-bridge-demo: {exc}\n")
     selected_playbook = args.playbook or args.playbook_arg or "all"
     playbooks = ["student", "foreign_worker"] if selected_playbook == "all" else [selected_playbook]
     audit_logger = JsonlAuditLogger(Path(args.audit_log))

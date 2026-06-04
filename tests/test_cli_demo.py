@@ -1,7 +1,9 @@
 import json
 
+import pytest
+
 from arc_bridge_agent import demo
-from arc_bridge_agent.config import AppConfig
+from arc_bridge_agent.config import AppConfig, MissingConfigurationError
 from arc_bridge_agent.schemas import (
     ApplicantSummary,
     CaseState,
@@ -42,3 +44,19 @@ def test_cli_accepts_positional_playbook_and_prints_summary(monkeypatch, capsys)
     output = json.loads(capsys.readouterr().out)
     assert output[0]["playbook"] == "student"
     assert output[0]["status"] == "COMPLETED"
+
+
+def test_cli_missing_config_exits_with_readable_message(monkeypatch, capsys):
+    monkeypatch.setattr(
+        demo.AppConfig,
+        "from_env",
+        lambda: (_ for _ in ()).throw(
+            MissingConfigurationError("Missing required environment variables: OPENAI_API_KEY")
+        ),
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        demo.main(["student"])
+
+    assert raised.value.code == 2
+    assert "Missing required environment variables" in capsys.readouterr().err
