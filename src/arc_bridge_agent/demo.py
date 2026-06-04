@@ -9,18 +9,25 @@ from arc_bridge_agent.config import AppConfig
 from arc_bridge_agent.graph import run_demo_case
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run ARC Bridge Agent demo cases.")
+    parser.add_argument(
+        "playbook_arg",
+        nargs="?",
+        choices=["student", "foreign_worker", "all"],
+        help="Playbook to run. Positional form supports: student, foreign_worker, all.",
+    )
     parser.add_argument(
         "--playbook",
         choices=["student", "foreign_worker", "all"],
-        default="all",
+        default=None,
     )
     parser.add_argument("--audit-log", default="data/audit_events.jsonl")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     config = AppConfig.from_env()
-    playbooks = ["student", "foreign_worker"] if args.playbook == "all" else [args.playbook]
+    selected_playbook = args.playbook or args.playbook_arg or "all"
+    playbooks = ["student", "foreign_worker"] if selected_playbook == "all" else [selected_playbook]
     audit_logger = JsonlAuditLogger(Path(args.audit_log))
     summaries = []
     for playbook_id in playbooks:
@@ -43,4 +50,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

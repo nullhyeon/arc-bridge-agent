@@ -1,10 +1,14 @@
 from pathlib import Path
 
+import pytest
+
 from arc_bridge_agent.audit import JsonlAuditLogger
 from arc_bridge_agent.banking import BankingSandbox
-from arc_bridge_agent.graph import CONTRACT_NODE_NAMES, run_demo_case
+from arc_bridge_agent.graph import CONTRACT_NODE_NAMES, NODE_HANDLERS, run_demo_case
 from arc_bridge_agent.playbooks import load_playbook
 from arc_bridge_agent.schemas import (
+    ApplicantSummary,
+    CaseState,
     ConversionDecision,
     DocumentType,
     OfficerReviewSummaryDraft,
@@ -143,3 +147,24 @@ def test_graph_runs_student_path_with_mock_gates_and_audit(tmp_path: Path):
     assert "TRANSACTION_EVIDENCE_CHECKED" in audit_text
     assert "EXCEPTION_DECISION_RECORDED" in audit_text
     assert "CONVERSION_DECISION_RECORDED" in audit_text
+
+
+def test_human_gate_nodes_reject_missing_decisions(tmp_path: Path):
+    state = CaseState(
+        case_id="case-gate",
+        applicant=ApplicantSummary(full_name="Gate User", self_declared_purpose="study"),
+    )
+    payload = {
+        "state": state.model_dump(mode="json"),
+        "playbook_id": "student",
+        "audit_logger": JsonlAuditLogger(tmp_path / "audit.jsonl"),
+    }
+
+    with pytest.raises(RuntimeError, match="Officer decision is required"):
+        NODE_HANDLERS["activate_limited_account_mock"](payload.copy())
+
+    with pytest.raises(RuntimeError, match="Exception review decision is required"):
+        NODE_HANDLERS["apply_exception_decision"](payload.copy())
+
+    with pytest.raises(RuntimeError, match="Conversion decision is required"):
+        NODE_HANDLERS["complete_case"](payload.copy())
