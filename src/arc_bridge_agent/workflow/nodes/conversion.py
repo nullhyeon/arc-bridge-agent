@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+from arc_bridge_agent.schemas import (
+    ConversionDecision,
+    ConversionDecisionRecord,
+    ConversionPacket,
+    DocumentType,
+    OnboardingStatus,
+    ParsedDocument,
+)
+from arc_bridge_agent.workflow.context import audit, case, save
+from arc_bridge_agent.workflow.routes import route_for_conversion_decision
+
+
+def receive_arc_document(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    state.arc_document = ParsedDocument(
+        document_id="arc-1",
+        document_type=DocumentType.ARC,
+        fields=[],
+        raw_text_ref="demo:arc-1",
+    )
+    audit(payload, state, event_type="ARC_DOCUMENT_RECEIVED", actor_type="user", message="Received ARC document")
+    return save(payload, state)
+
+
+def parse_arc_document(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    audit(payload, state, event_type="ARC_DOCUMENT_PARSED", actor_type="parser", message="Parsed ARC document")
+    return save(payload, state)
+
+
+def create_conversion_packet(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    state.conversion_packet = ConversionPacket(
+        packet_id=f"conversion-{uuid4().hex[:8]}",
+        case_id=state.case_id,
+        comparison_result="ARC upload matched demo onboarding history; officer conversion decision required.",
+        officer_checkpoints=["verify_arc_identity", "review_pre_arc_exception_history"],
+    )
+    state.onboarding_status = OnboardingStatus.ARC_CONVERSION_READY
+    audit(
+        payload,
+        state,
+        event_type="CONVERSION_PACKET_CREATED",
+        actor_type="agent",
+        message="Created ARC conversion packet",
+        audit_payload=state.conversion_packet,
+    )
+    return save(payload, state)
+
+
+def wait_for_conversion_decision(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    payload["pending_conversion_decision"] = ConversionDecisionRecord(
+        decision_id=f"conversion-decision-{uuid4().hex[:8]}",
+        case_id=state.case_id,
+        decision=ConversionDecision.APPROVED_CONVERSION,
+        decision_reason="Demo officer approved ARC conversion after packet review.",
+    ).model_dump(mode="json")
+    return save(payload, state)
+
+
+def apply_conversion_decision(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    if "pending_conversion_decision" not in payload:
+        raise RuntimeError("Conversion decision is required before completing the case.")
+    decision = ConversionDecisionRecord.model_validate(payload["pending_conversion_decision"])
+    state.conversion_decision = decision
+    payload["conversion_route"] = route_for_conversion_decision(decision).value
+    audit(
+        payload,
+        state,
+        event_type="CONVERSION_DECISION_RECORDED",
+        actor_type="officer",
+        message="Recorded conversion decision",
+        audit_payload=decision,
+    )
+    return save(payload, state)
+
+
+def complete_case(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    if state.conversion_decision is None:
+        raise RuntimeError("Conversion decision is required before completing the case.")
+    state.onboarding_status = OnboardingStatus.COMPLETED
+    audit(
+        payload,
+        state,
+        event_type="CASE_COMPLETED",
+        actor_type="agent",
+        message="Completed demo case",
+        audit_payload={"status": state.onboarding_status.value},
+    )
+    return save(payload, state)
+
