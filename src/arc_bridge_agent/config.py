@@ -43,7 +43,7 @@ def _read_local_dotenv(path: str | Path = ".env") -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         name, value = line.split("=", 1)
-        name = name.strip()
+        name = name.strip().lstrip("\ufeff")
         value = value.strip().strip('"').strip("'")
         if name:
             values[name] = value

@@ -143,3 +143,99 @@ def test_llm_client_returns_structured_supplement_request(monkeypatch):
     assert draft.model == "test-model"
     assert draft.requested_documents == [DocumentType.RESIDENCE_PROOF]
     assert draft.prohibited_decision_claims == []
+
+
+def test_llm_client_normalizes_document_objects_from_model(monkeypatch):
+    playbook = load_playbook("student")
+    finding = ValidationFinding(
+        finding_id="finding-1",
+        finding_type="MISSING_REQUIRED_DOCUMENT",
+        severity="high",
+        message="residence_proof is missing",
+        rule_id="required_documents_present",
+        rule_version="1.0.0",
+        affected_documents=["residence_proof"],
+        recommended_action="request_residence_proof",
+    )
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "_generate_json",
+        lambda prompt: {
+            "message": "Please submit residence proof for officer review.",
+            "requested_documents": [
+                {
+                    "document_type": "residence_proof",
+                    "document_name": "Residence proof",
+                    "requirement": "Must show the current address",
+                }
+            ],
+            "related_findings": ["finding-1"],
+            "confidence": 0.9,
+            "rationale": "The rule finding shows missing residence proof.",
+            "source_refs": ["finding-1"],
+        },
+    )
+
+    draft = client.generate_supplement_request(
+        case_id="case-1",
+        findings=[finding],
+        playbook=playbook,
+        customer_language="English",
+    )
+
+    assert draft.requested_documents == [DocumentType.RESIDENCE_PROOF]
+
+
+def test_llm_client_normalizes_ref_objects_from_model(monkeypatch):
+    playbook = load_playbook("student")
+    finding = ValidationFinding(
+        finding_id="finding-1",
+        finding_type="MISSING_REQUIRED_DOCUMENT",
+        severity="high",
+        message="residence_proof is missing",
+        rule_id="required_documents_present",
+        rule_version="1.0.0",
+        affected_documents=["residence_proof"],
+        recommended_action="request_residence_proof",
+    )
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "_generate_json",
+        lambda prompt: {
+            "message": "Please submit residence proof for officer review.",
+            "requested_documents": ["residence_proof"],
+            "related_findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "MISSING_REQUIRED_DOCUMENT",
+                }
+            ],
+            "confidence": 0.9,
+            "rationale": "The rule finding shows missing residence proof.",
+            "source_refs": [{"finding_id": "finding-1"}],
+        },
+    )
+
+    draft = client.generate_supplement_request(
+        case_id="case-1",
+        findings=[finding],
+        playbook=playbook,
+        customer_language="English",
+    )
+
+    assert draft.source_refs == ["finding-1"]
+    assert draft.related_findings == ["finding-1"]

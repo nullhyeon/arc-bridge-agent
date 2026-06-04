@@ -105,7 +105,7 @@ Text:
             model=self.config.openai_model,
             confidence=float(data.get("confidence", 0.5)),
             rationale=str(data.get("rationale", "field candidates extracted from text")),
-            source_refs=data.get("source_refs", [document_id]),
+            source_refs=_string_refs_from_llm(data.get("source_refs", [document_id])),
             document_id=document_id,
             document_type=document_type,
             field_candidates=field_candidates,
@@ -133,7 +133,7 @@ Values: {json.dumps(values, ensure_ascii=False)}
             model=self.config.openai_model,
             confidence=float(data.get("confidence", 0.5)),
             rationale=str(data.get("rationale", "evidence values compared")),
-            source_refs=data.get("source_refs", list(values)),
+            source_refs=_string_refs_from_llm(data.get("source_refs", list(values))),
             comparison_type=comparison_type,
             explanation=str(data.get("explanation", "")),
             matched=bool(data.get("matched", False)),
@@ -172,10 +172,14 @@ Return strict JSON with keys: message, requested_documents, related_findings, co
             model=self.config.openai_model,
             confidence=float(data.get("confidence", 0.5)),
             rationale=str(data.get("rationale", "supplement request generated from findings")),
-            source_refs=data.get("source_refs", [finding.finding_id for finding in findings]),
+            source_refs=_string_refs_from_llm(
+                data.get("source_refs", [finding.finding_id for finding in findings])
+            ),
             message=str(data.get("message", "")),
-            requested_documents=[DocumentType(value) for value in data.get("requested_documents", [])],
-            related_findings=data.get("related_findings", [finding.finding_id for finding in findings]),
+            requested_documents=_document_types_from_llm(data.get("requested_documents", [])),
+            related_findings=_string_refs_from_llm(
+                data.get("related_findings", [finding.finding_id for finding in findings])
+            ),
         )
 
     def generate_officer_summary(
@@ -200,10 +204,16 @@ Return strict JSON with keys: summary, officer_checkpoints, finding_ids, confide
             model=self.config.openai_model,
             confidence=float(data.get("confidence", 0.5)),
             rationale=str(data.get("rationale", "officer summary generated from findings")),
-            source_refs=data.get("source_refs", [finding.finding_id for finding in findings]),
+            source_refs=_string_refs_from_llm(
+                data.get("source_refs", [finding.finding_id for finding in findings])
+            ),
             summary=str(data.get("summary", "")),
-            officer_checkpoints=data.get("officer_checkpoints", playbook.officer_checkpoints),
-            finding_ids=data.get("finding_ids", [finding.finding_id for finding in findings]),
+            officer_checkpoints=_string_refs_from_llm(
+                data.get("officer_checkpoints", playbook.officer_checkpoints)
+            ),
+            finding_ids=_string_refs_from_llm(
+                data.get("finding_ids", [finding.finding_id for finding in findings])
+            ),
         )
 
     def generate_recovery_explanation(
@@ -234,10 +244,10 @@ Return strict JSON with keys: explanation, actions, risk_signals, confidence, ra
             model=self.config.openai_model,
             confidence=float(data.get("confidence", 0.5)),
             rationale=str(data.get("rationale", "recovery explanation generated from rule result")),
-            source_refs=data.get("source_refs", []),
+            source_refs=_string_refs_from_llm(data.get("source_refs", [])),
             explanation=str(data.get("explanation", "")),
-            actions=returned_actions,
-            risk_signals=data.get("risk_signals", risk_signals),
+            actions=_string_refs_from_llm(returned_actions),
+            risk_signals=_string_refs_from_llm(data.get("risk_signals", risk_signals)),
         )
 
     def _generate_text(self, prompt: str) -> str:
@@ -265,3 +275,70 @@ Return strict JSON with keys: explanation, actions, risk_signals, confidence, ra
             if not match:
                 raise
             return json.loads(match.group(0))
+
+
+def _document_types_from_llm(values: Any) -> list[DocumentType]:
+    normalized: list[DocumentType] = []
+    for value in values or []:
+        candidate = _document_type_value(value)
+        if candidate is None:
+            continue
+        try:
+            normalized.append(DocumentType(candidate))
+        except ValueError:
+            continue
+    return list(dict.fromkeys(normalized))
+
+
+def _document_type_value(value: Any) -> str | None:
+    if isinstance(value, DocumentType):
+        return value.value
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        for key in ("document_type", "type", "id", "value"):
+            candidate = value.get(key)
+            if isinstance(candidate, str):
+                return candidate
+        document_name = value.get("document_name") or value.get("name")
+        if isinstance(document_name, str):
+            normalized_name = document_name.strip().lower().replace(" ", "_")
+            if normalized_name.endswith("_document"):
+                normalized_name = normalized_name[: -len("_document")]
+            return normalized_name
+    return None
+
+
+def _string_refs_from_llm(values: Any) -> list[str]:
+    if values is None:
+        return []
+    if isinstance(values, str):
+        return [values]
+    refs: list[str] = []
+    for value in values:
+        ref = _string_ref_value(value)
+        if ref:
+            refs.append(ref)
+    return list(dict.fromkeys(refs))
+
+
+def _string_ref_value(value: Any) -> str | None:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        for key in (
+            "finding_id",
+            "document_id",
+            "event_id",
+            "packet_id",
+            "rule_id",
+            "id",
+            "value",
+            "name",
+            "checkpoint",
+            "action",
+        ):
+            candidate = value.get(key)
+            if isinstance(candidate, str):
+                return candidate
+    return None
