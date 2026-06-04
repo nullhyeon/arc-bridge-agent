@@ -1,6 +1,6 @@
 from arc_bridge_agent.playbooks import load_playbook
 from arc_bridge_agent.rules import RuleEngine
-from arc_bridge_agent.schemas import DocumentType, ExtractedField, ParsedDocument
+from arc_bridge_agent.schemas import DocumentType, ExtractedField, ParsedDocument, RouteKey
 
 
 def field(document_type: DocumentType, name: str, value: str) -> ExtractedField:
@@ -101,7 +101,7 @@ def test_transaction_exception_is_rule_based_and_restricted_to_allowed_actions()
 
     result = RuleEngine().classify_transaction_exception(playbook, event)
 
-    assert {"LIMIT_EXCEEDED", "RECIPIENT_MISMATCH", "MISSING_REQUIRED_EVIDENCE"} <= set(result.risk_signals)
+    assert {"LIMIT_EXCEEDED", "PAYEE_MISMATCH", "MISSING_REQUIRED_EVIDENCE"} <= set(result.risk_signals)
+    assert result.default_route == RouteKey.OFFICER_REVIEW_REQUIRED
     assert set(result.recommended_actions) <= set(playbook.allowed_action_set)
     assert "officer_review" in result.recommended_actions
-

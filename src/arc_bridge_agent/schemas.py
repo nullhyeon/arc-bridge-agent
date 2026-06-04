@@ -300,12 +300,27 @@ class SettlementPlan(BaseModel):
 
 
 class TransactionEvent(BaseModel):
-    transaction_id: str
-    purpose: str
+    event_id: str = Field(default_factory=lambda: f"tx-{uuid4().hex[:8]}")
+    transaction_id: str | None = None
+    case_id: str | None = None
+    playbook_id: str | None = None
+    purpose_id: str | None = None
+    purpose: str | None = None
+    event_type: TransactionEventType = TransactionEventType.TRANSFER
     amount: int
-    limit: int
+    currency: str = "KRW"
+    limit: int = 0
+    payee_name: str | None = None
+    expected_payee_name: str | None = None
+    payer_name: str | None = None
+    expected_payer_name: str | None = None
     recipient_name: str | None = None
     expected_recipient_name: str | None = None
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    sandbox_fixture_id: str | None = None
+    sandbox_result: TransactionSandboxResult = TransactionSandboxResult.PENDING_REVIEW
+    sandbox_reason_codes: list[str] = Field(default_factory=list)
+    raw_payload_ref: str | None = None
     evidence_document_types: list[DocumentType] = Field(default_factory=list)
 
 
