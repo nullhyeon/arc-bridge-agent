@@ -238,6 +238,91 @@ class SupplementRequest(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+PROHIBITED_DECISION_PHRASES = [
+    "approved",
+    "rejected",
+    "blocked",
+    "safe",
+    "suspicious",
+    "fraud",
+    "account will be opened",
+    "transaction is allowed",
+]
+
+
+class PolicyDocument(BaseModel):
+    policy_id: str
+    title: str
+    source_type: str
+    source_url: str | None = None
+    source_note: str | None = None
+    source_path: str | None = None
+    version: str
+    effective_date: str | None = None
+    accessed_at: str | None = None
+    content_hash: str
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class PolicyChunk(BaseModel):
+    chunk_id: str
+    policy_id: str
+    section: str
+    text: str
+    embedding: list[float] = Field(default_factory=list)
+    token_count: int = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class RetrievedPolicyRef(BaseModel):
+    chunk_id: str
+    policy_id: str
+    title: str
+    section: str
+    quote: str
+    relevance_score: float
+    source_type: str
+    source_url: str | None = None
+    source_path: str | None = None
+    version: str
+
+
+class PolicyRetrievalResult(BaseModel):
+    retrieval_id: str = Field(default_factory=lambda: f"retrieval-{uuid4().hex[:8]}")
+    case_id: str
+    query: str
+    top_k: int = 5
+    score_threshold: float = 0.25
+    retrieved_policy_refs: list[RetrievedPolicyRef] = Field(default_factory=list)
+    embedding_model: str = "unknown"
+
+
+class PolicyGroundedAssessment(BaseModel):
+    assessment_id: str = Field(default_factory=lambda: f"policy-assessment-{uuid4().hex[:8]}")
+    case_id: str
+    playbook_id: str
+    prompt_version: str = "1.0.0"
+    model: str = "unknown"
+    confidence: float = Field(ge=0, le=1)
+    rationale: str
+    source_refs: list[str] = Field(default_factory=list)
+    prohibited_decision_claims: list[str] = Field(default_factory=list)
+    related_finding_ids: list[str] = Field(default_factory=list)
+    retrieved_policy_refs: list[RetrievedPolicyRef] = Field(default_factory=list)
+    summary: str
+    officer_checkpoints: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def record_prohibited_decision_claims(self) -> "PolicyGroundedAssessment":
+        text = " ".join(_string_values(self.__dict__)).lower()
+        found = [phrase for phrase in PROHIBITED_DECISION_PHRASES if phrase in text]
+        self.prohibited_decision_claims = sorted(
+            set(self.prohibited_decision_claims).union(found)
+        )
+        return self
+
+
 class ReviewPacket(BaseModel):
     packet_id: str
     case_id: str
@@ -249,6 +334,7 @@ class ReviewPacket(BaseModel):
     officer_checkpoints: list[str]
     summary: str
     evidence_refs: list[str] = Field(default_factory=list)
+    policy_assessment: PolicyGroundedAssessment | None = None
 
 
 class OfficerDecisionRecord(BaseModel):
@@ -440,19 +526,8 @@ class CaseState(BaseModel):
     arc_document: ParsedDocument | None = None
     conversion_packet: ConversionPacket | None = None
     conversion_decision: ConversionDecisionRecord | None = None
+    policy_assessments: list[PolicyGroundedAssessment] = Field(default_factory=list)
     audit_refs: list[str] = Field(default_factory=list)
-
-
-PROHIBITED_DECISION_PHRASES = [
-    "approved",
-    "rejected",
-    "blocked",
-    "safe",
-    "suspicious",
-    "fraud",
-    "account will be opened",
-    "transaction is allowed",
-]
 
 
 class LLMOutputBase(BaseModel):

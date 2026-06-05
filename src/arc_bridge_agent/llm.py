@@ -16,7 +16,9 @@ from arc_bridge_agent.schemas import (
     LLMOutputBase,
     OfficerReviewSummaryDraft,
     PlaybookConfig,
+    PolicyGroundedAssessment,
     RecoveryActionDraft,
+    RetrievedPolicyRef,
     SupplementRequestDraft,
     ValidationFinding,
 )
@@ -243,6 +245,53 @@ Return strict JSON with keys: summary, officer_checkpoints, finding_ids, confide
             safe_updates={
                 "summary": "Rule findings and evidence should be reviewed by a bank officer.",
                 "rationale": "Guarded officer summary generated from rule findings.",
+            },
+        )
+
+    def generate_policy_grounded_assessment(
+        self,
+        *,
+        case_id: str,
+        playbook: PlaybookConfig,
+        findings: list[ValidationFinding],
+        policy_refs: list[RetrievedPolicyRef],
+    ) -> PolicyGroundedAssessment:
+        prompt = f"""
+Create a policy-grounded assessment for a bank officer review packet.
+Use only the retrieved_policy_refs as policy evidence.
+Do not approve, reject, block, allow, label as safe, or make a final financial decision.
+
+Playbook: {playbook.playbook_id} version {playbook.version}
+Findings: {json.dumps([finding.model_dump(mode="json") for finding in findings], ensure_ascii=False)}
+Retrieved policy refs: {json.dumps([ref.model_dump(mode="json") for ref in policy_refs], ensure_ascii=False)}
+
+Return strict JSON with keys:
+summary, officer_checkpoints, limitations, related_finding_ids, policy_ref_ids,
+confidence, rationale, source_refs.
+"""
+        data = self._generate_json(prompt)
+        policy_ref_ids = _string_refs_from_llm(data.get("policy_ref_ids", []))
+        source_refs = _string_refs_from_llm(data.get("source_refs", policy_ref_ids))
+        return _guarded_output(
+            PolicyGroundedAssessment(
+                case_id=case_id,
+                playbook_id=playbook.playbook_id,
+                prompt_version=PROMPT_VERSION,
+                model=self.config.openai_model,
+                confidence=_confidence_from_llm(data.get("confidence", 0.5)),
+                rationale=str(data.get("rationale", "policy-grounded assessment generated from retrieved refs")),
+                source_refs=source_refs or [ref.chunk_id for ref in policy_refs],
+                related_finding_ids=_string_refs_from_llm(
+                    data.get("related_finding_ids", [finding.finding_id for finding in findings])
+                ),
+                retrieved_policy_refs=policy_refs,
+                summary=str(data.get("summary", "")),
+                officer_checkpoints=_string_refs_from_llm(data.get("officer_checkpoints", [])),
+                limitations=_string_refs_from_llm(data.get("limitations", [])),
+            ),
+            safe_updates={
+                "summary": "Retrieved policy evidence should be reviewed by a bank officer.",
+                "rationale": "Guarded policy assessment generated without a final financial decision.",
             },
         )
 

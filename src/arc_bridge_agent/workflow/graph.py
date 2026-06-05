@@ -38,13 +38,15 @@ def build_onboarding_graph():
         validation_route_key,
         {
             RouteKey.SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-            RouteKey.OFFICER_REVIEW_REQUIRED.value: "create_review_packet",
+            RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_policy_context",
             RouteKey.MANUAL_REVIEW_REQUIRED.value: "manual_review",
-            RouteKey.REVIEW_READY.value: "create_review_packet",
+            RouteKey.REVIEW_READY.value: "retrieve_policy_context",
         },
     )
     graph.add_edge("generate_supplement_request", "receive_supplement_documents")
-    graph.add_edge("receive_supplement_documents", "create_review_packet")
+    graph.add_edge("receive_supplement_documents", "retrieve_policy_context")
+    graph.add_edge("retrieve_policy_context", "create_policy_grounded_assessment")
+    graph.add_edge("create_policy_grounded_assessment", "create_review_packet")
     graph.add_edge("create_review_packet", "wait_for_officer_decision")
     graph.add_edge("wait_for_officer_decision", "apply_officer_decision")
     graph.add_conditional_edges(
@@ -124,4 +126,3 @@ def run_demo_case(
     }
     result = build_onboarding_graph().invoke(payload)
     return CaseState.model_validate(result["state"])
-

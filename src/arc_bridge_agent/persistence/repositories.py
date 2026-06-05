@@ -16,10 +16,21 @@ from arc_bridge_agent.persistence.models import (
     CaseSnapshotRecord,
     DocumentRecord,
     HumanGateTaskRecord,
+    PolicyAssessmentRecord,
+    PolicyChunkRecord,
+    PolicyDocumentRecord,
+    PolicyRetrievalLogRecord,
     TransactionRecord,
     utc_now,
 )
-from arc_bridge_agent.schemas import AuditEvent, CaseState, ParsedDocument
+from arc_bridge_agent.schemas import (
+    AuditEvent,
+    CaseState,
+    ParsedDocument,
+    PolicyDocument,
+    PolicyGroundedAssessment,
+    PolicyRetrievalResult,
+)
 
 
 class ArcBridgeRepository:
@@ -114,7 +125,15 @@ class ArcBridgeRepository:
         clean_payload = {
             key: value
             for key, value in payload_json.items()
-            if key not in {"state", "audit_logger", "config", "reasoning_client"}
+            if key
+            not in {
+                "state",
+                "audit_logger",
+                "config",
+                "reasoning_client",
+                "policy_repository",
+                "policy_embedding_client",
+            }
         }
         clean_payload["playbook_id"] = playbook_id
         clean_payload["run_status"] = run_status
@@ -491,6 +510,127 @@ class ArcBridgeRepository:
             transaction.updated_at = utc_now()
             session.commit()
             return _detach(transaction)
+
+    def save_policy_document(self, document: PolicyDocument) -> PolicyDocumentRecord:
+        with self.session_factory() as session:
+            record = session.get(PolicyDocumentRecord, document.policy_id)
+            if record is None:
+                record = PolicyDocumentRecord(policy_id=document.policy_id)
+                session.add(record)
+            record.title = document.title
+            record.source_type = document.source_type
+            record.source_url = document.source_url
+            record.source_note = document.source_note
+            record.source_path = document.source_path
+            record.version = document.version
+            record.effective_date = document.effective_date
+            record.accessed_at = document.accessed_at
+            record.content_hash = document.content_hash
+            record.metadata_json = document.metadata
+            record.updated_at = utc_now()
+            session.commit()
+            return _detach(record)
+
+    def get_policy_document(self, policy_id: str) -> PolicyDocumentRecord:
+        with self.session_factory() as session:
+            record = session.get(PolicyDocumentRecord, policy_id)
+            if record is None:
+                raise KeyError(policy_id)
+            return _detach(record)
+
+    def list_policy_documents(self) -> list[PolicyDocumentRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(PolicyDocumentRecord).order_by(PolicyDocumentRecord.policy_id)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def replace_policy_chunks(self, *, policy_id: str, chunks: list[dict[str, Any]]) -> list[PolicyChunkRecord]:
+        with self.session_factory() as session:
+            existing = session.execute(
+                select(PolicyChunkRecord).where(PolicyChunkRecord.policy_id == policy_id)
+            ).scalars()
+            for chunk in existing:
+                session.delete(chunk)
+            records: list[PolicyChunkRecord] = []
+            for chunk in chunks:
+                record = PolicyChunkRecord(
+                    chunk_id=chunk["chunk_id"],
+                    policy_id=policy_id,
+                    section=chunk["section"],
+                    text=chunk["text"],
+                    embedding_json=chunk.get("embedding_json", []),
+                    token_count=chunk.get("token_count", 0),
+                    metadata_json=chunk.get("metadata_json", {}),
+                )
+                session.add(record)
+                records.append(record)
+            session.commit()
+            return [_detach(record) for record in records]
+
+    def list_policy_chunks(self, policy_id: str | None = None) -> list[PolicyChunkRecord]:
+        with self.session_factory() as session:
+            statement = select(PolicyChunkRecord)
+            if policy_id is not None:
+                statement = statement.where(PolicyChunkRecord.policy_id == policy_id)
+            rows = session.execute(
+                statement.order_by(PolicyChunkRecord.policy_id, PolicyChunkRecord.section)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def save_policy_retrieval_log(self, result: PolicyRetrievalResult) -> PolicyRetrievalLogRecord:
+        with self.session_factory() as session:
+            record = PolicyRetrievalLogRecord(
+                retrieval_id=result.retrieval_id,
+                case_id=result.case_id,
+                query=result.query,
+                top_k=result.top_k,
+                score_threshold=result.score_threshold,
+                retrieved_chunks_json=[
+                    ref.model_dump(mode="json") for ref in result.retrieved_policy_refs
+                ],
+                embedding_model=result.embedding_model,
+            )
+            session.add(record)
+            session.commit()
+            return _detach(record)
+
+    def list_policy_retrieval_logs(self, case_id: str) -> list[PolicyRetrievalLogRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(PolicyRetrievalLogRecord)
+                .where(PolicyRetrievalLogRecord.case_id == case_id)
+                .order_by(PolicyRetrievalLogRecord.created_at)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def save_policy_assessment(self, assessment: PolicyGroundedAssessment) -> PolicyAssessmentRecord:
+        with self.session_factory() as session:
+            record = PolicyAssessmentRecord(
+                assessment_id=assessment.assessment_id,
+                case_id=assessment.case_id,
+                playbook_id=assessment.playbook_id,
+                related_finding_ids_json=assessment.related_finding_ids,
+                retrieved_policy_refs_json=[
+                    ref.model_dump(mode="json") for ref in assessment.retrieved_policy_refs
+                ],
+                summary=assessment.summary,
+                officer_checkpoints_json=assessment.officer_checkpoints,
+                limitations_json=assessment.limitations,
+                assessment_json=assessment.model_dump(mode="json"),
+            )
+            session.add(record)
+            session.commit()
+            return _detach(record)
+
+    def list_policy_assessments(self, case_id: str) -> list[PolicyAssessmentRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(PolicyAssessmentRecord)
+                .where(PolicyAssessmentRecord.case_id == case_id)
+                .order_by(PolicyAssessmentRecord.created_at)
+            ).scalars()
+            return [_detach(row) for row in rows]
 
 
 class SqliteAuditLogger:

@@ -95,6 +95,8 @@ def test_graph_contract_node_names_are_registered():
         "parse_documents",
         "validate_documents",
         "route_after_validation",
+        "retrieve_policy_context",
+        "create_policy_grounded_assessment",
         "generate_supplement_request",
         "receive_supplement_documents",
         "create_review_packet",

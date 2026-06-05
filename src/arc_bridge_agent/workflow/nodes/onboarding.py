@@ -5,13 +5,20 @@ from uuid import uuid4
 
 from arc_bridge_agent.rules import RuleEngine
 from arc_bridge_agent.sample_cases import sample_documents, sample_supplement_documents
+from arc_bridge_agent.policy_rag import (
+    OpenAIEmbeddingClient,
+    PolicyAssessmentService,
+    PolicyRetriever,
+)
 from arc_bridge_agent.schemas import (
     LimitedAccountState,
     OfficerDecision,
     OfficerDecisionRecord,
     OnboardingStatus,
     PlaybookCandidate,
+    PolicyRetrievalResult,
     RecoveryAction,
+    RetrievedPolicyRef,
     ReviewPacket,
     SupplementRequest,
 )
@@ -161,6 +168,77 @@ def route_after_validation(payload: dict[str, Any]) -> dict[str, Any]:
     return save(payload, state)
 
 
+def retrieve_policy_context(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    selected = playbook(payload)
+    repository = payload.get("policy_repository")
+    if repository is None:
+        payload["retrieved_policy_refs"] = []
+        audit(
+            payload,
+            state,
+            event_type="POLICY_CONTEXT_RETRIEVED",
+            actor_type="agent",
+            message="Skipped policy retrieval because no policy repository was configured",
+            audit_payload={"retrieved_policy_refs": [], "limitations": ["policy_repository_not_configured"]},
+        )
+        return save(payload, state)
+
+    retriever = PolicyRetriever(
+        repository=repository,
+        embedding_client=_policy_embedding_client(payload),
+    )
+    query = retriever.build_query_from_case(
+        state=state,
+        playbook=selected,
+        findings=state.validation_findings,
+    )
+    result = retriever.retrieve(case_id=state.case_id, query=query)
+    payload["policy_retrieval_id"] = result.retrieval_id
+    payload["policy_retrieval_query"] = query
+    payload["retrieved_policy_refs"] = [
+        ref.model_dump(mode="json") for ref in result.retrieved_policy_refs
+    ]
+    audit(
+        payload,
+        state,
+        event_type="POLICY_CONTEXT_RETRIEVED",
+        actor_type="agent",
+        message="Retrieved policy context for officer review",
+        audit_payload=result,
+    )
+    return save(payload, state)
+
+
+def create_policy_grounded_assessment(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    selected = playbook(payload)
+    refs = [
+        RetrievedPolicyRef.model_validate(ref)
+        for ref in payload.get("retrieved_policy_refs", [])
+    ]
+    assessment = PolicyAssessmentService(
+        reasoning_client=llm(payload),
+        repository=payload.get("policy_repository"),
+    ).create_assessment(
+        state=state,
+        playbook=selected,
+        findings=state.validation_findings,
+        policy_refs=refs,
+    )
+    state.policy_assessments.append(assessment)
+    payload["policy_assessment_id"] = assessment.assessment_id
+    audit(
+        payload,
+        state,
+        event_type="POLICY_ASSESSMENT_CREATED",
+        actor_type="llm" if refs else "system",
+        message="Created policy-grounded assessment for officer review",
+        audit_payload=assessment,
+    )
+    return save(payload, state)
+
+
 def generate_supplement_request(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     draft = llm(payload).generate_supplement_request(
@@ -230,10 +308,19 @@ def receive_supplement_documents(payload: dict[str, Any]) -> dict[str, Any]:
 def create_review_packet(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     selected = playbook(payload)
+    policy_assessment = state.policy_assessments[-1] if state.policy_assessments else None
     draft = llm(payload).generate_officer_summary(
         case_id=state.case_id,
         findings=state.validation_findings,
         playbook=selected,
+    )
+    officer_checkpoints = list(
+        dict.fromkeys(
+            [
+                *draft.officer_checkpoints,
+                *(policy_assessment.officer_checkpoints if policy_assessment else []),
+            ]
+        )
     )
     packet = ReviewPacket(
         packet_id=f"review-{uuid4().hex[:8]}",
@@ -243,9 +330,10 @@ def create_review_packet(payload: dict[str, Any]) -> dict[str, Any]:
         applicant_summary=state.applicant,
         submitted_documents=[doc.document_type for doc in state.documents],
         findings=state.validation_findings,
-        officer_checkpoints=draft.officer_checkpoints,
-        summary=draft.summary,
+        officer_checkpoints=officer_checkpoints,
+        summary=policy_assessment.summary if policy_assessment else draft.summary,
         evidence_refs=[ref for finding in state.validation_findings for ref in finding.evidence_refs],
+        policy_assessment=policy_assessment,
     )
     state.review_packet = packet
     state.onboarding_status = OnboardingStatus.REVIEW_READY
@@ -258,6 +346,24 @@ def create_review_packet(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload={"packet": packet.model_dump(mode="json"), "llm_output": draft.model_dump(mode="json")},
     )
     return save(payload, state)
+
+
+class _NoopEmbeddingClient:
+    model = "unavailable"
+
+    def embed(self, text: str) -> list[float]:
+        raise RuntimeError("Policy embedding client is not configured.")
+
+
+def _policy_embedding_client(payload: dict[str, Any]) -> Any:
+    if payload.get("policy_embedding_client") is not None:
+        return payload["policy_embedding_client"]
+    repository = payload.get("policy_repository")
+    if repository is not None and not repository.list_policy_chunks():
+        return _NoopEmbeddingClient()
+    if payload.get("config") is None:
+        raise RuntimeError("Policy embedding requires AppConfig or policy_embedding_client.")
+    return OpenAIEmbeddingClient(payload["config"])
 
 
 def wait_for_officer_decision(payload: dict[str, Any]) -> dict[str, Any]:

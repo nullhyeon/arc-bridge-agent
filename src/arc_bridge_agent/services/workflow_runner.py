@@ -25,7 +25,9 @@ UNCONDITIONAL_NEXT: dict[str, str | None] = {
     "parse_documents": "validate_documents",
     "validate_documents": "route_after_validation",
     "generate_supplement_request": "receive_supplement_documents",
-    "receive_supplement_documents": "create_review_packet",
+    "receive_supplement_documents": "retrieve_policy_context",
+    "retrieve_policy_context": "create_policy_grounded_assessment",
+    "create_policy_grounded_assessment": "create_review_packet",
     "create_review_packet": "wait_for_officer_decision",
     "wait_for_officer_decision": "apply_officer_decision",
     "manual_review": None,
@@ -51,9 +53,9 @@ UNCONDITIONAL_NEXT: dict[str, str | None] = {
 
 VALIDATION_NEXT = {
     RouteKey.SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-    RouteKey.OFFICER_REVIEW_REQUIRED.value: "create_review_packet",
+    RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_policy_context",
     RouteKey.MANUAL_REVIEW_REQUIRED.value: "manual_review",
-    RouteKey.REVIEW_READY.value: "create_review_packet",
+    RouteKey.REVIEW_READY.value: "retrieve_policy_context",
 }
 
 OFFICER_NEXT = {
@@ -205,6 +207,7 @@ class WorkflowRunner:
             "state": state.model_dump(mode="json"),
             "playbook_id": playbook_id,
             "audit_logger": SqliteAuditLogger(self.repository),
+            "policy_repository": self.repository,
             "banking_fixture_id": banking_fixture_id,
         }
         if self.reasoning_client is not None:
@@ -308,7 +311,15 @@ class WorkflowRunner:
         return {
             key: value
             for key, value in payload.items()
-            if key not in {"state", "audit_logger", "config", "reasoning_client"}
+            if key
+            not in {
+                "state",
+                "audit_logger",
+                "config",
+                "reasoning_client",
+                "policy_repository",
+                "policy_embedding_client",
+            }
         }
 
     def _result(

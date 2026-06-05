@@ -13,6 +13,8 @@ CONTRACT_NODE_NAMES = [
     "parse_documents",
     "validate_documents",
     "route_after_validation",
+    "retrieve_policy_context",
+    "create_policy_grounded_assessment",
     "generate_supplement_request",
     "receive_supplement_documents",
     "create_review_packet",
@@ -52,6 +54,8 @@ NODE_HANDLERS = {
     "parse_documents": onboarding.parse_documents,
     "validate_documents": onboarding.validate_documents,
     "route_after_validation": onboarding.route_after_validation,
+    "retrieve_policy_context": onboarding.retrieve_policy_context,
+    "create_policy_grounded_assessment": onboarding.create_policy_grounded_assessment,
     "generate_supplement_request": onboarding.generate_supplement_request,
     "receive_supplement_documents": onboarding.receive_supplement_documents,
     "create_review_packet": onboarding.create_review_packet,
@@ -79,4 +83,3 @@ NODE_HANDLERS = {
     "apply_conversion_decision": conversion.apply_conversion_decision,
     "complete_case": conversion.complete_case,
 }
-

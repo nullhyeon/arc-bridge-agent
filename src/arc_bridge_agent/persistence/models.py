@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Integer, JSON, String, Text
+from sqlalchemy import DateTime, Float, Integer, JSON, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -128,3 +128,62 @@ class BankingTransactionRecord(Base):
     agent_result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PolicyDocumentRecord(Base):
+    __tablename__ = "policy_documents"
+
+    policy_id: Mapped[str] = mapped_column(String, primary_key=True)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    source_type: Mapped[str] = mapped_column(String, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    version: Mapped[str] = mapped_column(String, nullable=False)
+    effective_date: Mapped[str | None] = mapped_column(String, nullable=True)
+    accessed_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PolicyChunkRecord(Base):
+    __tablename__ = "policy_chunks"
+
+    chunk_id: Mapped[str] = mapped_column(String, primary_key=True)
+    policy_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    section: Mapped[str] = mapped_column(String, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PolicyRetrievalLogRecord(Base):
+    __tablename__ = "policy_retrieval_logs"
+
+    retrieval_id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    top_k: Mapped[int] = mapped_column(Integer, nullable=False)
+    score_threshold: Mapped[float] = mapped_column(Float, nullable=False)
+    retrieved_chunks_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    embedding_model: Mapped[str] = mapped_column(String, nullable=False, default="unknown")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PolicyAssessmentRecord(Base):
+    __tablename__ = "policy_assessments"
+
+    assessment_id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    playbook_id: Mapped[str] = mapped_column(String, nullable=False)
+    related_finding_ids_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    retrieved_policy_refs_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    officer_checkpoints_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    limitations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    assessment_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
