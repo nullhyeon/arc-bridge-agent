@@ -37,12 +37,7 @@ class LocalFileStorage:
         filename: str,
         content: bytes,
     ) -> StoredFile:
-        extension = Path(filename or "").suffix.lower()
-        if extension not in ALLOWED_UPLOAD_EXTENSIONS:
-            raise UnsupportedFileExtensionError(f"Unsupported file extension: {extension or '<none>'}")
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise FileTooLargeError(f"Uploaded file exceeds {MAX_UPLOAD_BYTES} bytes")
-
+        extension = self.validate_upload(filename=filename, content=content)
         file_hash = sha256(content).hexdigest()
         target_dir = self.root / case_id / document_id
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -55,3 +50,24 @@ class LocalFileStorage:
             size_bytes=len(content),
             extension=extension,
         )
+
+    def validate_upload(self, *, filename: str, content: bytes) -> str:
+        extension = Path(filename or "").suffix.lower()
+        if extension not in ALLOWED_UPLOAD_EXTENSIONS:
+            raise UnsupportedFileExtensionError(f"Unsupported file extension: {extension or '<none>'}")
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise FileTooLargeError(f"Uploaded file exceeds {MAX_UPLOAD_BYTES} bytes")
+        return extension
+
+    def cleanup_upload(self, path: str | Path) -> None:
+        file_path = Path(path)
+        try:
+            file_path.unlink(missing_ok=True)
+        except OSError:
+            return
+
+        for directory in (file_path.parent, file_path.parent.parent):
+            try:
+                directory.rmdir()
+            except OSError:
+                break

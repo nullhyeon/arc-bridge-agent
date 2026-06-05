@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ from arc_bridge_agent.schemas import (
     DocumentType,
 )
 from arc_bridge_agent.services.file_storage import LocalFileStorage
+from arc_bridge_agent.services.file_storage import StoredFile
 from arc_bridge_agent.services.workflow_runner import WorkflowRunner
 
 
@@ -36,6 +38,27 @@ class ParserResultError(Exception):
 
 class ServiceConfigurationError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class UploadedDocumentInput:
+    filename: str
+    content: bytes
+    document_type: str
+
+
+@dataclass(frozen=True)
+class UploadedDocumentPlan:
+    filename: str
+    content: bytes
+    document_type: DocumentType
+    document_id: str
+
+
+@dataclass(frozen=True)
+class UploadedDocumentCommit:
+    document: ParsedDocument
+    stored_file: StoredFile
 
 
 class AgentService:
@@ -133,43 +156,125 @@ class AgentService:
         content: bytes,
         document_type: str,
     ) -> dict[str, Any]:
-        self.repository.get_case_record(case_id)
-        normalized_type = DocumentType(document_type)
-        document_id = f"doc-{normalized_type.value.replace('_', '-')}-{uuid4().hex[:8]}"
-        stored = self.file_storage.save_upload(
+        batch_response = self.upload_document_files(
             case_id=case_id,
-            document_id=document_id,
-            filename=filename,
-            content=content,
+            files=[
+                UploadedDocumentInput(
+                    filename=filename,
+                    content=content,
+                    document_type=document_type,
+                )
+            ],
         )
+        return batch_response["documents"][0]
+
+    def upload_document_files(
+        self,
+        *,
+        case_id: str,
+        files: list[UploadedDocumentInput | dict[str, Any]],
+    ) -> dict[str, Any]:
+        self.repository.get_case_record(case_id)
+        plans = self._plan_batch_upload(files)
 
         try:
             parser = self._document_parser()
         except MissingConfigurationError as exc:
             raise ServiceConfigurationError(str(exc)) from exc
 
+        stored_files: list[StoredFile] = []
+        commits: list[UploadedDocumentCommit] = []
         try:
-            parsed = parser.parse_document(stored.path, normalized_type)
-        except Exception as exc:
-            raise DocumentParsingError(str(exc)) from exc
+            for plan in plans:
+                stored_files.append(
+                    self.file_storage.save_upload(
+                        case_id=case_id,
+                        document_id=plan.document_id,
+                        filename=plan.filename,
+                        content=plan.content,
+                    )
+                )
 
-        try:
-            parsed_document = ParsedDocument.model_validate(parsed)
-        except Exception as exc:
-            raise ParserResultError("parser_result_schema_invalid") from exc
+            for plan, stored_file in zip(plans, stored_files, strict=True):
+                try:
+                    parsed = parser.parse_document(stored_file.path, plan.document_type)
+                except Exception as exc:
+                    raise DocumentParsingError(str(exc)) from exc
 
-        normalized_document = self._normalize_parsed_document(
-            parsed_document,
-            document_id=document_id,
-            document_type=normalized_type,
-        )
-        return self.add_document(
+                try:
+                    parsed_document = ParsedDocument.model_validate(parsed)
+                except Exception as exc:
+                    raise ParserResultError("parser_result_schema_invalid") from exc
+
+                commits.append(
+                    UploadedDocumentCommit(
+                        document=self._normalize_parsed_document(
+                            parsed_document,
+                            document_id=plan.document_id,
+                            document_type=plan.document_type,
+                        ),
+                        stored_file=stored_file,
+                    )
+                )
+        except (DocumentParsingError, ParserResultError):
+            self._cleanup_stored_files(stored_files)
+            raise
+        except Exception:
+            self._cleanup_stored_files(stored_files)
+            raise
+
+        return self.add_documents_batch(case_id=case_id, documents=commits)
+
+    def add_documents_batch(
+        self,
+        *,
+        case_id: str,
+        documents: list[UploadedDocumentCommit],
+    ) -> dict[str, Any]:
+        if not documents:
+            raise ValueError("files_required")
+
+        record = self.repository.get_case_record(case_id)
+        state = self.repository.get_case_state(case_id)
+        incoming_ids = {item.document.document_id for item in documents}
+        state.documents = [
+            existing for existing in state.documents if existing.document_id not in incoming_ids
+        ]
+        state.documents.extend(item.document for item in documents)
+        state.onboarding_status = OnboardingStatus.DOCUMENTS_UPLOADED
+        self.repository.save_documents(
             case_id=case_id,
-            document=normalized_document,
-            source_type="uploaded_file",
-            file_path=stored.path.as_posix(),
-            file_hash=stored.file_hash,
+            documents=[
+                {
+                    "document": item.document,
+                    "source_type": "uploaded_file",
+                    "file_path": item.stored_file.path.as_posix(),
+                    "file_hash": item.stored_file.file_hash,
+                }
+                for item in documents
+            ],
         )
+        self.repository.update_case_progress(
+            state=state,
+            playbook_id=record.playbook_id,
+            run_status=record.run_status,
+            current_node=record.current_node,
+            next_node=record.next_node,
+            payload_json={"playbook_id": record.playbook_id},
+        )
+        return {
+            "case_id": case_id,
+            "documents": [
+                self._document_response(
+                    case_id=case_id,
+                    document=item.document,
+                    source_type="uploaded_file",
+                    file_path=item.stored_file.path.as_posix(),
+                    file_hash=item.stored_file.file_hash,
+                )
+                for item in documents
+            ],
+        }
 
     def list_documents(self, *, case_id: str) -> list[dict[str, Any]]:
         self.repository.get_case_record(case_id)
@@ -300,6 +405,67 @@ class AgentService:
             return self.document_parser
         config = self.config or AppConfig.from_env()
         return LlamaParseDocumentParser(config)
+
+    def _plan_batch_upload(
+        self,
+        files: list[UploadedDocumentInput | dict[str, Any]],
+    ) -> list[UploadedDocumentPlan]:
+        if not files:
+            raise ValueError("files_required")
+
+        plans: list[UploadedDocumentPlan] = []
+        seen_document_types: set[DocumentType] = set()
+        for item in files:
+            upload_input = self._upload_input(item)
+            document_type = DocumentType(upload_input.document_type)
+            if document_type in seen_document_types:
+                raise ValueError("duplicate_document_type_in_batch")
+            seen_document_types.add(document_type)
+            self.file_storage.validate_upload(
+                filename=upload_input.filename,
+                content=upload_input.content,
+            )
+            plans.append(
+                UploadedDocumentPlan(
+                    filename=upload_input.filename,
+                    content=upload_input.content,
+                    document_type=document_type,
+                    document_id=f"doc-{document_type.value.replace('_', '-')}-{uuid4().hex[:8]}",
+                )
+            )
+        return plans
+
+    def _upload_input(self, item: UploadedDocumentInput | dict[str, Any]) -> UploadedDocumentInput:
+        if isinstance(item, UploadedDocumentInput):
+            return item
+        return UploadedDocumentInput(
+            filename=item["filename"],
+            content=item["content"],
+            document_type=item["document_type"],
+        )
+
+    def _cleanup_stored_files(self, stored_files: list[StoredFile]) -> None:
+        for stored_file in stored_files:
+            self.file_storage.cleanup_upload(stored_file.path)
+
+    def _document_response(
+        self,
+        *,
+        case_id: str,
+        document: ParsedDocument,
+        source_type: str,
+        file_path: str | None,
+        file_hash: str | None,
+    ) -> dict[str, Any]:
+        return {
+            "case_id": case_id,
+            "document_id": document.document_id,
+            "document_type": document.document_type.value,
+            "source_type": source_type,
+            "file_path": file_path,
+            "file_hash": file_hash,
+            "parsed_document": document.model_dump(mode="json"),
+        }
 
     def _normalize_parsed_document(
         self,

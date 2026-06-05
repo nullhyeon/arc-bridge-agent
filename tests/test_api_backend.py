@@ -60,11 +60,14 @@ class FakeReasoningClient:
 
 
 class FakeDocumentParser:
-    def __init__(self, *, fail: bool = False):
+    def __init__(self, *, fail: bool = False, fail_on_call: int | None = None):
         self.fail = fail
+        self.fail_on_call = fail_on_call
+        self.calls = []
 
     def parse_document(self, path, document_type):
-        if self.fail:
+        self.calls.append(Path(path))
+        if self.fail or (self.fail_on_call is not None and len(self.calls) == self.fail_on_call):
             raise RuntimeError("parser service unavailable")
         normalized_type = DocumentType(document_type)
         document_id = Path(path).stem
@@ -99,6 +102,11 @@ class FakeDocumentParser:
         )
 
 
+class InvalidSchemaDocumentParser:
+    def parse_document(self, path, document_type):
+        return {"document_id": Path(path).stem}
+
+
 def client_for(tmp_path: Path, *, document_parser=None) -> TestClient:
     database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
     app = create_app(
@@ -108,6 +116,34 @@ def client_for(tmp_path: Path, *, document_parser=None) -> TestClient:
         upload_storage_root=tmp_path / "storage" / "uploads",
     )
     return TestClient(app)
+
+
+def batch_pdf_files(*document_types: DocumentType):
+    return [
+        (
+            "files",
+            (
+                f"customer-{document_type.value}.pdf",
+                b"document text\n",
+                "application/pdf",
+            ),
+        )
+        for document_type in document_types
+    ]
+
+
+def batch_document_type_data(*document_types: DocumentType | str):
+    return [
+        (
+            "document_types",
+            (None, document_type.value if isinstance(document_type, DocumentType) else document_type),
+        )
+        for document_type in document_types
+    ]
+
+
+def batch_multipart(document_types, files):
+    return batch_document_type_data(*document_types) + list(files)
 
 
 def test_case_creation_persists_case_and_initial_snapshot(tmp_path: Path):
@@ -214,6 +250,83 @@ def test_document_file_upload_saves_file_parses_document_and_lists_documents(tmp
     assert body["document_id"] in {document.document_id for document in restored.documents}
 
 
+def test_batch_document_file_upload_saves_parses_and_commits_once(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    structured_document = sample_documents("student")[0]
+    structured_response = client.post(
+        f"/cases/{case['case_id']}/documents",
+        json={"document": structured_document.model_dump(mode="json")},
+    )
+    assert structured_response.status_code == 201
+    snapshots_before = client.get(f"/cases/{case['case_id']}/snapshots").json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (
+                DocumentType.VISA,
+                DocumentType.ADMISSION_LETTER,
+                DocumentType.TUITION_INVOICE,
+            ),
+            batch_pdf_files(
+                DocumentType.VISA,
+                DocumentType.ADMISSION_LETTER,
+                DocumentType.TUITION_INVOICE,
+            ),
+        ),
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["case_id"] == case["case_id"]
+    assert len(body["documents"]) == 3
+
+    uploaded_ids = set()
+    for document in body["documents"]:
+        uploaded_ids.add(document["document_id"])
+        assert document["case_id"] == case["case_id"]
+        assert document["source_type"] == "uploaded_file"
+        assert document["file_hash"]
+        assert document["file_path"].endswith("/original.pdf")
+        assert document["parsed_document"]["document_id"] == document["document_id"]
+        assert document["parsed_document"]["document_type"] == document["document_type"]
+        stored_file = Path(document["file_path"])
+        assert stored_file.exists()
+        assert stored_file.name == "original.pdf"
+        assert "customer-" not in str(stored_file)
+
+    documents = client.get(f"/cases/{case['case_id']}/documents").json()
+    assert [document["source_type"] for document in documents] == [
+        "structured_json",
+        "uploaded_file",
+        "uploaded_file",
+        "uploaded_file",
+    ]
+    assert uploaded_ids.issubset({document["document_id"] for document in documents})
+
+    db_documents = client.app.state.repository.list_documents(case["case_id"])
+    db_uploaded = [document for document in db_documents if document.source_type == "uploaded_file"]
+    assert len(db_uploaded) == 3
+    for document in db_uploaded:
+        assert document.file_path
+        assert document.file_hash
+        assert document.parsed_document_json["document_id"] == document.document_id
+
+    case_detail = client.get(f"/cases/{case['case_id']}").json()
+    restored = CaseState.model_validate(case_detail["state"])
+    assert uploaded_ids.issubset({document.document_id for document in restored.documents})
+
+    snapshots_after = client.get(f"/cases/{case['case_id']}/snapshots").json()
+    assert len(snapshots_after) == len(snapshots_before) + 1
+
+
 def test_uploaded_documents_can_drive_workflow_run(tmp_path: Path):
     client = client_for(tmp_path)
     case = client.post(
@@ -236,6 +349,41 @@ def test_uploaded_documents_can_drive_workflow_run(tmp_path: Path):
             files={"file": (f"{document_type.value}.pdf", b"document text\n", "application/pdf")},
         )
         assert response.status_code == 201
+
+    run = client.post(f"/cases/{case['case_id']}/run").json()
+
+    assert run["run_status"] == "waiting_human"
+    assert run["gate"]["gate_type"] == "onboarding_officer_decision"
+
+
+def test_batch_uploaded_documents_can_drive_workflow_run(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (
+                DocumentType.PASSPORT,
+                DocumentType.VISA,
+                DocumentType.ADMISSION_LETTER,
+                DocumentType.TUITION_INVOICE,
+            ),
+            batch_pdf_files(
+                DocumentType.PASSPORT,
+                DocumentType.VISA,
+                DocumentType.ADMISSION_LETTER,
+                DocumentType.TUITION_INVOICE,
+            ),
+        ),
+    )
+    assert response.status_code == 201
 
     run = client.post(f"/cases/{case['case_id']}/run").json()
 
@@ -275,6 +423,68 @@ def test_document_file_upload_rejects_invalid_document_type_extension_and_size(t
     assert too_large.status_code == 413
 
 
+def test_batch_document_file_upload_rejects_invalid_requests(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    no_files = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart((DocumentType.PASSPORT,), []),
+    )
+    assert no_files.status_code == 422
+
+    count_mismatch = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT, DocumentType.VISA),
+            batch_pdf_files(DocumentType.PASSPORT),
+        ),
+    )
+    assert count_mismatch.status_code == 422
+
+    bad_type = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(("not_a_document",), batch_pdf_files(DocumentType.PASSPORT)),
+    )
+    assert bad_type.status_code == 422
+
+    duplicate_type = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT, DocumentType.PASSPORT),
+            [
+                ("files", ("passport-a.pdf", b"document", "application/pdf")),
+                ("files", ("passport-b.pdf", b"document", "application/pdf")),
+            ],
+        ),
+    )
+    assert duplicate_type.status_code == 422
+
+    bad_extension = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT,),
+            [("files", ("passport.exe", b"document", "application/octet-stream"))],
+        ),
+    )
+    assert bad_extension.status_code == 400
+
+    too_large = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT,),
+            [("files", ("passport.pdf", b"x" * (10 * 1024 * 1024 + 1), "application/pdf"))],
+        ),
+    )
+    assert too_large.status_code == 413
+
+
 def test_parser_failure_does_not_persist_document_or_state(tmp_path: Path):
     client = client_for(tmp_path, document_parser=FakeDocumentParser(fail=True))
     case = client.post(
@@ -296,6 +506,66 @@ def test_parser_failure_does_not_persist_document_or_state(tmp_path: Path):
     case_detail = client.get(f"/cases/{case['case_id']}").json()
     restored = CaseState.model_validate(case_detail["state"])
     assert restored.documents == []
+
+
+def test_batch_parser_failure_does_not_persist_state_snapshot_or_documents(tmp_path: Path):
+    parser = FakeDocumentParser(fail_on_call=2)
+    client = client_for(tmp_path, document_parser=parser)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    snapshots_before = client.get(f"/cases/{case['case_id']}/snapshots").json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT, DocumentType.VISA),
+            batch_pdf_files(DocumentType.PASSPORT, DocumentType.VISA),
+        ),
+    )
+
+    assert response.status_code == 502
+    assert len(parser.calls) == 2
+    assert client.get(f"/cases/{case['case_id']}/documents").json() == []
+
+    case_detail = client.get(f"/cases/{case['case_id']}").json()
+    restored = CaseState.model_validate(case_detail["state"])
+    assert restored.documents == []
+
+    snapshots_after = client.get(f"/cases/{case['case_id']}/snapshots").json()
+    assert len(snapshots_after) == len(snapshots_before)
+
+    upload_root = tmp_path / "storage" / "uploads" / case["case_id"]
+    if upload_root.exists():
+        assert not list(upload_root.rglob("original.*"))
+
+
+def test_batch_parser_schema_failure_returns_server_error_without_state_change(tmp_path: Path):
+    client = client_for(tmp_path, document_parser=InvalidSchemaDocumentParser())
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    snapshots_before = client.get(f"/cases/{case['case_id']}/snapshots").json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files/batch",
+        files=batch_multipart(
+            (DocumentType.PASSPORT,),
+            batch_pdf_files(DocumentType.PASSPORT),
+        ),
+    )
+
+    assert response.status_code == 500
+    assert client.get(f"/cases/{case['case_id']}/documents").json() == []
+    assert client.get(f"/cases/{case['case_id']}/snapshots").json() == snapshots_before
 
 
 def test_unknown_playbook_returns_bad_request(tmp_path: Path):

@@ -40,9 +40,36 @@ async def upload_document_file(
     )
 
 
+@router.post("/cases/{case_id}/document-files/batch", status_code=status.HTTP_201_CREATED)
+async def upload_document_files(
+    case_id: str,
+    document_types: list[str] = Form(...),
+    files: list[UploadFile] = File(...),
+    service: AgentService = Depends(get_agent_service),
+):
+    if len(files) != len(document_types):
+        return handle_service_call(lambda: _raise_value_error("document_type_count_mismatch"))
+    upload_inputs = []
+    for upload_file, document_type in zip(files, document_types, strict=True):
+        upload_inputs.append(
+            {
+                "filename": upload_file.filename or "",
+                "content": await upload_file.read(),
+                "document_type": document_type,
+            }
+        )
+    return handle_service_call(
+        lambda: service.upload_document_files(case_id=case_id, files=upload_inputs)
+    )
+
+
 @router.get("/cases/{case_id}/documents")
 def list_documents(
     case_id: str,
     service: AgentService = Depends(get_agent_service),
 ):
     return handle_service_call(lambda: service.list_documents(case_id=case_id))
+
+
+def _raise_value_error(message: str):
+    raise ValueError(message)

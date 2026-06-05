@@ -184,6 +184,30 @@ class ArcBridgeRepository:
             session.commit()
             return _detach(existing)
 
+    def save_documents(
+        self,
+        *,
+        case_id: str,
+        documents: list[dict[str, Any]],
+    ) -> list[DocumentRecord]:
+        with self.session_factory() as session:
+            records: list[DocumentRecord] = []
+            for item in documents:
+                document: ParsedDocument = item["document"]
+                existing = session.get(DocumentRecord, document.document_id)
+                if existing is None:
+                    existing = DocumentRecord(document_id=document.document_id)
+                    session.add(existing)
+                existing.case_id = case_id
+                existing.document_type = document.document_type.value
+                existing.source_type = item.get("source_type", "structured_json")
+                existing.parsed_document_json = document.model_dump(mode="json")
+                existing.file_path = item.get("file_path")
+                existing.file_hash = item.get("file_hash")
+                records.append(existing)
+            session.commit()
+            return [_detach(record) for record in records]
+
     def list_documents(self, case_id: str) -> list[DocumentRecord]:
         with self.session_factory() as session:
             rows = session.execute(
