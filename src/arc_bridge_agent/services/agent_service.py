@@ -13,6 +13,7 @@ from arc_bridge_agent.schemas import (
     ApplicantSummary,
     CaseState,
     ConversionDecisionRecord,
+    ExceptionDecision,
     ExceptionReviewDecision,
     OfficerDecisionRecord,
     OnboardingStatus,
@@ -343,6 +344,11 @@ class AgentService:
             decision_payload_key=payload_key,
             decision_payload=normalized_decision,
         )
+        self._resolve_banking_transaction_for_gate(
+            gate_type=gate.gate_type,
+            source_packet_id=gate.source_packet_id,
+            normalized_decision=normalized_decision,
+        )
         return result.model_dump()
 
     def get_case_detail(self, *, case_id: str) -> dict[str, Any]:
@@ -547,3 +553,29 @@ class AgentService:
             return decision.model_dump(mode="json"), "pending_conversion_decision"
 
         raise ValueError(f"Unsupported gate type: {gate_type}")
+
+    def _resolve_banking_transaction_for_gate(
+        self,
+        *,
+        gate_type: str,
+        source_packet_id: str | None,
+        normalized_decision: dict[str, Any],
+    ) -> None:
+        if gate_type != "transaction_exception_review":
+            return
+        transaction = self.repository.find_banking_transaction_by_gate_packet_id(source_packet_id)
+        if transaction is None:
+            return
+        decision = ExceptionReviewDecision.model_validate(normalized_decision)
+        if decision.decision == ExceptionDecision.APPROVE_EXCEPTION:
+            self.repository.resolve_banking_pending_transaction(
+                transaction_id=transaction.transaction_id,
+                approved=True,
+                decision_payload=normalized_decision,
+            )
+        elif decision.decision == ExceptionDecision.REJECT_TRANSACTION:
+            self.repository.resolve_banking_pending_transaction(
+                transaction_id=transaction.transaction_id,
+                approved=False,
+                decision_payload=normalized_decision,
+            )

@@ -90,3 +90,41 @@ class TransactionRecord(Base):
     event_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class BankingAccountRecord(Base):
+    __tablename__ = "banking_accounts"
+
+    account_id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    account_type: Mapped[str] = mapped_column(String, nullable=False, default="limited")
+    status: Mapped[str] = mapped_column(String, nullable=False, default="ACTIVE")
+    balance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String, nullable=False, default="KRW")
+    daily_transfer_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=3_000_000)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class BankingTransactionRecord(Base):
+    __tablename__ = "banking_transactions"
+
+    transaction_id: Mapped[str] = mapped_column(String, primary_key=True)
+    account_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    transaction_type: Mapped[str] = mapped_column(String, nullable=False)
+    purpose_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String, nullable=False, default="KRW")
+    counterparty_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    expected_counterparty_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    agent_review_status: Mapped[str] = mapped_column(String, nullable=False)
+    balance_before: Mapped[int] = mapped_column(Integer, nullable=False)
+    balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
+    sandbox_result: Mapped[str] = mapped_column(String, nullable=False)
+    sandbox_reason_codes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    event_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    agent_result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -146,6 +146,33 @@ def batch_multipart(document_types, files):
     return batch_document_type_data(*document_types) + list(files)
 
 
+def create_api_case(client: TestClient, playbook_id: str):
+    response = client.post(
+        "/cases",
+        json={
+            "playbook_id": playbook_id,
+            "applicant": sample_applicant(playbook_id).model_dump(mode="json"),
+        },
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def create_limited_account(client: TestClient, case_id: str):
+    response = client.post(f"/banking/cases/{case_id}/limited-account")
+    assert response.status_code == 201
+    return response.json()
+
+
+def deposit(client: TestClient, account_id: str, amount: int):
+    response = client.post(
+        f"/banking/accounts/{account_id}/deposits",
+        json={"amount": amount, "currency": "KRW"},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
 def test_case_creation_persists_case_and_initial_snapshot(tmp_path: Path):
     client = client_for(tmp_path)
 
@@ -648,3 +675,267 @@ def test_api_workflow_stops_at_each_human_gate_and_completes(tmp_path: Path):
     snapshots = client.get(f"/cases/{case_id}/snapshots").json()
     assert len(snapshots) >= 3
     assert CaseState.model_validate(snapshots[-1]["state"]).onboarding_status == OnboardingStatus.COMPLETED
+
+
+def test_banking_limited_account_creation_persists_account_and_links_case(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+
+    account = create_limited_account(client, case["case_id"])
+
+    assert account["case_id"] == case["case_id"]
+    assert account["account_type"] == "limited"
+    assert account["status"] == "ACTIVE"
+    assert account["balance"] == 0
+    assert account["currency"] == "KRW"
+    assert account["daily_transfer_limit"] == 3_000_000
+
+    fetched = client.get(f"/banking/accounts/{account['account_id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["account_id"] == account["account_id"]
+
+    detail = client.get(f"/cases/{case['case_id']}").json()
+    state = CaseState.model_validate(detail["state"])
+    assert state.limited_account is not None
+    assert state.limited_account.account_id == account["account_id"]
+
+
+def test_banking_deposit_success_updates_balance_and_records_normal_review(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+
+    transaction = client.post(
+        f"/banking/accounts/{account['account_id']}/deposits",
+        json={"amount": 5_000_000, "currency": "KRW", "purpose_id": "living_expense"},
+    )
+
+    assert transaction.status_code == 201
+    body = transaction.json()
+    assert body["status"] == "SUCCESS"
+    assert body["agent_review_status"] == "NORMAL"
+    assert body["balance_before"] == 0
+    assert body["balance_after"] == 5_000_000
+
+    fetched = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert fetched["balance"] == 5_000_000
+
+
+def test_banking_salary_payer_mismatch_deposit_marks_agent_review_required(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "foreign_worker")
+    account = create_limited_account(client, case["case_id"])
+
+    response = client.post(
+        f"/banking/accounts/{account['account_id']}/deposits",
+        json={
+            "amount": 2_700_000,
+            "currency": "KRW",
+            "purpose_id": "salary_receipt",
+            "payer_name": "Unknown Payroll Services",
+            "expected_payer_name": "JB Mobility",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "SUCCESS"
+    assert body["agent_review_status"] == "REVIEW_REQUIRED"
+    assert body["balance_after"] == 2_700_000
+    assert "SALARY_PAYER_MISMATCH" in body["sandbox_reason_codes"]
+    assert "SALARY_PAYER_MISMATCH" in body["agent_result_json"]["risk_signals"]
+
+
+def test_banking_normal_tuition_transfer_succeeds_and_deducts_balance(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 5_000_000)
+
+    response = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 3_500_000,
+            "currency": "KRW",
+            "purpose_id": "tuition",
+            "payee_name": "Jeonbuk Global University",
+            "expected_payee_name": "Jeonbuk Global University",
+            "evidence_document_types": ["tuition_invoice", "admission_letter"],
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "SUCCESS"
+    assert body["agent_review_status"] == "NORMAL"
+    assert body["balance_before"] == 5_000_000
+    assert body["balance_after"] == 1_500_000
+    assert body["agent_result_json"]["route"] == "transaction_normal"
+
+    fetched = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert fetched["balance"] == 1_500_000
+
+
+def test_banking_risky_housing_transfer_is_pending_and_creates_human_gate(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 10_000_000)
+
+    response = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Kim Minho",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["status"] == "PENDING_REVIEW"
+    assert body["agent_review_status"] == "REVIEW_REQUIRED"
+    assert body["balance_before"] == 10_000_000
+    assert body["balance_after"] == 10_000_000
+    assert body["agent_result_json"]["gate"]["gate_type"] == "transaction_exception_review"
+    assert body["agent_result_json"]["gate"]["status"] == "pending"
+    assert set(body["agent_result_json"]["risk_signals"]).issuperset(
+        {"LIMIT_EXCEEDED", "PAYEE_MISMATCH", "MISSING_REQUIRED_EVIDENCE"}
+    )
+
+    gates = client.get(f"/cases/{case['case_id']}/gates").json()
+    assert len(gates) == 1
+    assert gates[0]["gate_type"] == "transaction_exception_review"
+    assert gates[0]["status"] == "pending"
+
+
+def test_banking_officer_approval_executes_pending_transfer(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 10_000_000)
+    transfer = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Kim Minho",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    ).json()
+    gate = transfer["agent_result_json"]["gate"]
+
+    decision = client.post(
+        f"/cases/{case['case_id']}/gates/{gate['gate_id']}/decisions",
+        json={
+            "decision": ExceptionDecision.APPROVE_EXCEPTION.value,
+            "officer_notes": "Officer approved this pending transfer.",
+        },
+    )
+
+    assert decision.status_code == 200
+    account_after = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert account_after["balance"] == 2_000_000
+    transactions = client.get(f"/banking/accounts/{account['account_id']}/transactions").json()
+    pending = next(tx for tx in transactions if tx["transaction_id"] == transfer["transaction_id"])
+    assert pending["status"] == "SUCCESS"
+    assert pending["agent_review_status"] == "APPROVED_BY_OFFICER"
+    assert pending["balance_after"] == 2_000_000
+
+
+def test_banking_officer_rejection_fails_pending_transfer_without_deducting_balance(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 10_000_000)
+    transfer = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Kim Minho",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    ).json()
+    gate = transfer["agent_result_json"]["gate"]
+
+    decision = client.post(
+        f"/cases/{case['case_id']}/gates/{gate['gate_id']}/decisions",
+        json={
+            "decision": ExceptionDecision.REJECT_TRANSACTION.value,
+            "officer_notes": "Officer rejected this pending transfer.",
+        },
+    )
+
+    assert decision.status_code == 200
+    account_after = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert account_after["balance"] == 10_000_000
+    transactions = client.get(f"/banking/accounts/{account['account_id']}/transactions").json()
+    pending = next(tx for tx in transactions if tx["transaction_id"] == transfer["transaction_id"])
+    assert pending["status"] == "FAILED"
+    assert pending["agent_review_status"] == "REJECTED_BY_OFFICER"
+    assert pending["balance_after"] == 10_000_000
+
+
+def test_banking_transaction_list_returns_agent_results(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 5_000_000)
+
+    response = client.get(f"/banking/accounts/{account['account_id']}/transactions")
+
+    assert response.status_code == 200
+    transactions = response.json()
+    assert len(transactions) == 1
+    assert transactions[0]["transaction_type"] == "DEPOSIT"
+    assert transactions[0]["agent_result_json"]["route"] == "transaction_normal"
+
+
+def test_banking_api_rejects_missing_resources_invalid_amount_and_unsupported_purpose(tmp_path: Path):
+    client = client_for(tmp_path)
+    missing_case = client.post("/banking/cases/case-missing/limited-account")
+    assert missing_case.status_code == 404
+
+    missing_account = client.get("/banking/accounts/account-missing")
+    assert missing_account.status_code == 404
+
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+
+    invalid_amount = client.post(
+        f"/banking/accounts/{account['account_id']}/deposits",
+        json={"amount": 0, "currency": "KRW"},
+    )
+    assert invalid_amount.status_code == 422
+
+    unsupported_purpose = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 100_000,
+            "currency": "KRW",
+            "purpose_id": "unsupported_purpose",
+            "payee_name": "Unknown",
+        },
+    )
+    assert unsupported_purpose.status_code == 422
+
+    insufficient = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 100_000,
+            "currency": "KRW",
+            "purpose_id": "tuition",
+            "payee_name": "Jeonbuk Global University",
+            "expected_payee_name": "Jeonbuk Global University",
+            "evidence_document_types": ["tuition_invoice", "admission_letter"],
+        },
+    )
+    assert insufficient.status_code == 409

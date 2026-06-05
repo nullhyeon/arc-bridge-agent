@@ -15,8 +15,9 @@ from arc_bridge_agent.persistence.database import (
 from arc_bridge_agent.persistence.repositories import ArcBridgeRepository
 from arc_bridge_agent.services.agent_service import AgentService
 from arc_bridge_agent.services.file_storage import LocalFileStorage
+from arc_bridge_agent.services.mock_banking_service import MockBankingService
 
-from .routes import audit, cases, demo, documents, gates
+from .routes import audit, banking, cases, demo, documents, gates
 
 
 def create_app(
@@ -38,14 +39,21 @@ def create_app(
         document_parser=document_parser,
         file_storage=LocalFileStorage(upload_storage_root),
     )
+    mock_banking_service = MockBankingService(
+        repository=repository,
+        reasoning_client=reasoning_client,
+        config=config,
+    )
 
     app = FastAPI(title="ARC Bridge Agent API")
     app.state.engine = engine
     app.state.repository = repository
     app.state.agent_service = service
+    app.state.mock_banking_service = mock_banking_service
 
     app.include_router(cases.router)
     app.include_router(documents.router)
+    app.include_router(banking.router)
     app.include_router(gates.router)
     app.include_router(audit.router)
     app.include_router(demo.router)

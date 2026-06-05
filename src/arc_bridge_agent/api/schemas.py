@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from arc_bridge_agent.schemas import ApplicantSummary, ParsedDocument
+from arc_bridge_agent.schemas import ApplicantSummary, DocumentType, ParsedDocument
 
 
 class CaseCreateRequest(BaseModel):
@@ -79,3 +79,20 @@ class AuditEventResponse(BaseModel):
     message: str
     payload_json: dict[str, Any] = Field(default_factory=dict)
     created_at: str
+
+
+class BankingDepositRequest(BaseModel):
+    amount: int = Field(gt=0)
+    currency: str = "KRW"
+    purpose_id: str | None = None
+    payer_name: str | None = None
+    expected_payer_name: str | None = None
+
+
+class BankingTransferRequest(BaseModel):
+    amount: int = Field(gt=0)
+    currency: str = "KRW"
+    purpose_id: str
+    payee_name: str
+    expected_payee_name: str | None = None
+    evidence_document_types: list[DocumentType] = Field(default_factory=list)

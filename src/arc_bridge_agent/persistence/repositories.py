@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from arc_bridge_agent.persistence.models import (
     AuditEventRecord,
+    BankingAccountRecord,
+    BankingTransactionRecord,
     CaseRecord,
     CaseSnapshotRecord,
     DocumentRecord,
@@ -339,6 +341,156 @@ class ArcBridgeRepository:
                 .order_by(TransactionRecord.created_at)
             ).scalars()
             return [_detach(row) for row in rows]
+
+    def create_banking_account(
+        self,
+        *,
+        case_id: str,
+        account_type: str = "limited",
+        status: str = "ACTIVE",
+        currency: str = "KRW",
+        daily_transfer_limit: int = 3_000_000,
+    ) -> BankingAccountRecord:
+        with self.session_factory() as session:
+            account = BankingAccountRecord(
+                account_id=f"limited-{uuid4().hex[:8]}",
+                case_id=case_id,
+                account_type=account_type,
+                status=status,
+                balance=0,
+                currency=currency,
+                daily_transfer_limit=daily_transfer_limit,
+            )
+            session.add(account)
+            session.commit()
+            return _detach(account)
+
+    def get_banking_account(self, account_id: str) -> BankingAccountRecord:
+        with self.session_factory() as session:
+            account = session.get(BankingAccountRecord, account_id)
+            if account is None:
+                raise KeyError(account_id)
+            return _detach(account)
+
+    def create_banking_transaction(
+        self,
+        *,
+        transaction_id: str,
+        account_id: str,
+        case_id: str,
+        transaction_type: str,
+        purpose_id: str | None,
+        amount: int,
+        currency: str,
+        counterparty_name: str | None,
+        expected_counterparty_name: str | None,
+        status: str,
+        agent_review_status: str,
+        balance_before: int,
+        balance_after: int,
+        sandbox_result: str,
+        sandbox_reason_codes: list[str],
+        event_json: dict[str, Any],
+        agent_result_json: dict[str, Any],
+        update_account_balance: bool,
+    ) -> BankingTransactionRecord:
+        with self.session_factory() as session:
+            account = session.get(BankingAccountRecord, account_id)
+            if account is None:
+                raise KeyError(account_id)
+            if account.case_id != case_id:
+                raise ValueError("banking_account_case_mismatch")
+            record = BankingTransactionRecord(
+                transaction_id=transaction_id,
+                account_id=account_id,
+                case_id=case_id,
+                transaction_type=transaction_type,
+                purpose_id=purpose_id,
+                amount=amount,
+                currency=currency,
+                counterparty_name=counterparty_name,
+                expected_counterparty_name=expected_counterparty_name,
+                status=status,
+                agent_review_status=agent_review_status,
+                balance_before=balance_before,
+                balance_after=balance_after,
+                sandbox_result=sandbox_result,
+                sandbox_reason_codes=sandbox_reason_codes,
+                event_json=event_json,
+                agent_result_json=agent_result_json,
+            )
+            session.add(record)
+            if update_account_balance:
+                account.balance = balance_after
+                account.updated_at = utc_now()
+            session.commit()
+            return _detach(record)
+
+    def list_banking_transactions(self, account_id: str) -> list[BankingTransactionRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(BankingTransactionRecord)
+                .where(BankingTransactionRecord.account_id == account_id)
+                .order_by(BankingTransactionRecord.created_at, BankingTransactionRecord.transaction_id)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
+    def find_banking_transaction_by_gate_packet_id(
+        self,
+        packet_id: str | None,
+    ) -> BankingTransactionRecord | None:
+        if packet_id is None:
+            return None
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(BankingTransactionRecord)
+                .where(BankingTransactionRecord.status == "PENDING_REVIEW")
+                .order_by(BankingTransactionRecord.created_at.desc())
+            ).scalars()
+            for row in rows:
+                gate = (row.agent_result_json or {}).get("gate", {})
+                if gate.get("source_packet_id") == packet_id:
+                    return _detach(row)
+        return None
+
+    def resolve_banking_pending_transaction(
+        self,
+        *,
+        transaction_id: str,
+        approved: bool,
+        decision_payload: dict[str, Any],
+    ) -> BankingTransactionRecord:
+        with self.session_factory() as session:
+            transaction = session.get(BankingTransactionRecord, transaction_id)
+            if transaction is None:
+                raise KeyError(transaction_id)
+            if transaction.status != "PENDING_REVIEW":
+                raise ValueError("banking_transaction_already_processed")
+            account = session.get(BankingAccountRecord, transaction.account_id)
+            if account is None:
+                raise KeyError(transaction.account_id)
+
+            agent_result = dict(transaction.agent_result_json or {})
+            agent_result["officer_decision"] = decision_payload
+            transaction.balance_before = account.balance
+            if approved:
+                if account.balance < transaction.amount:
+                    raise ValueError("insufficient_funds")
+                account.balance -= transaction.amount
+                account.updated_at = utc_now()
+                transaction.status = "SUCCESS"
+                transaction.agent_review_status = "APPROVED_BY_OFFICER"
+                transaction.balance_after = account.balance
+                transaction.sandbox_result = "SUCCESS"
+            else:
+                transaction.status = "FAILED"
+                transaction.agent_review_status = "REJECTED_BY_OFFICER"
+                transaction.balance_after = account.balance
+                transaction.sandbox_result = "FAILED"
+            transaction.agent_result_json = agent_result
+            transaction.updated_at = utc_now()
+            session.commit()
+            return _detach(transaction)
 
 
 class SqliteAuditLogger:

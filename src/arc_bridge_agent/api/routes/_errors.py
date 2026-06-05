@@ -13,6 +13,7 @@ from arc_bridge_agent.services.agent_service import (
     ServiceConfigurationError,
 )
 from arc_bridge_agent.services.file_storage import FileTooLargeError, UnsupportedFileExtensionError
+from arc_bridge_agent.services.mock_banking_service import BankingConflictError
 
 
 def handle_service_call(fn: Callable[[], Any]) -> Any:
@@ -21,6 +22,8 @@ def handle_service_call(fn: Callable[[], Any]) -> Any:
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Resource not found: {exc.args[0]}") from exc
     except ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except BankingConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except UnsupportedFileExtensionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -37,7 +40,11 @@ def handle_service_call(fn: Callable[[], Any]) -> Any:
     except ValueError as exc:
         if str(exc).startswith("Unknown playbook"):
             status_code = 400
-        elif str(exc) == "gate_already_resolved":
+        elif str(exc) in {
+            "gate_already_resolved",
+            "banking_transaction_already_processed",
+            "insufficient_funds",
+        }:
             status_code = 409
         else:
             status_code = 422
