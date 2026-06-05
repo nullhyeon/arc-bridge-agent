@@ -6,7 +6,13 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from arc_bridge_agent.services.agent_service import ConflictError
+from arc_bridge_agent.services.agent_service import (
+    ConflictError,
+    DocumentParsingError,
+    ParserResultError,
+    ServiceConfigurationError,
+)
+from arc_bridge_agent.services.file_storage import FileTooLargeError, UnsupportedFileExtensionError
 
 
 def handle_service_call(fn: Callable[[], Any]) -> Any:
@@ -16,6 +22,16 @@ def handle_service_call(fn: Callable[[], Any]) -> Any:
         raise HTTPException(status_code=404, detail=f"Resource not found: {exc.args[0]}") from exc
     except ConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UnsupportedFileExtensionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except ServiceConfigurationError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except DocumentParsingError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except ParserResultError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors()) from exc
     except ValueError as exc:

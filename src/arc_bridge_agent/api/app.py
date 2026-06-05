@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from arc_bridge_agent.persistence.database import (
 )
 from arc_bridge_agent.persistence.repositories import ArcBridgeRepository
 from arc_bridge_agent.services.agent_service import AgentService
+from arc_bridge_agent.services.file_storage import LocalFileStorage
 
 from .routes import audit, cases, demo, documents, gates
 
@@ -22,6 +24,8 @@ def create_app(
     database_url: str = DEFAULT_DATABASE_URL,
     reasoning_client: Any | None = None,
     config: AppConfig | None = None,
+    document_parser: Any | None = None,
+    upload_storage_root: str | Path = Path("storage") / "uploads",
 ) -> FastAPI:
     engine = create_database_engine(database_url)
     initialize_database(engine)
@@ -31,6 +35,8 @@ def create_app(
         repository=repository,
         reasoning_client=reasoning_client,
         config=config,
+        document_parser=document_parser,
+        file_storage=LocalFileStorage(upload_storage_root),
     )
 
     app = FastAPI(title="ARC Bridge Agent API")

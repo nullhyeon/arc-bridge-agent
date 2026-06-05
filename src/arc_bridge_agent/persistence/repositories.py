@@ -152,7 +152,15 @@ class ArcBridgeRepository:
             ).scalars()
             return [_detach(row) for row in rows]
 
-    def save_document(self, *, case_id: str, document: ParsedDocument) -> DocumentRecord:
+    def save_document(
+        self,
+        *,
+        case_id: str,
+        document: ParsedDocument,
+        source_type: str = "structured_json",
+        file_path: str | None = None,
+        file_hash: str | None = None,
+    ) -> DocumentRecord:
         with self.session_factory() as session:
             existing = session.get(DocumentRecord, document.document_id)
             if existing is None:
@@ -160,16 +168,30 @@ class ArcBridgeRepository:
                     document_id=document.document_id,
                     case_id=case_id,
                     document_type=document.document_type.value,
-                    source_type="structured_json",
+                    source_type=source_type,
                     parsed_document_json=document.model_dump(mode="json"),
+                    file_path=file_path,
+                    file_hash=file_hash,
                 )
                 session.add(existing)
             else:
                 existing.case_id = case_id
                 existing.document_type = document.document_type.value
+                existing.source_type = source_type
                 existing.parsed_document_json = document.model_dump(mode="json")
+                existing.file_path = file_path
+                existing.file_hash = file_hash
             session.commit()
             return _detach(existing)
+
+    def list_documents(self, case_id: str) -> list[DocumentRecord]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(DocumentRecord)
+                .where(DocumentRecord.case_id == case_id)
+                .order_by(DocumentRecord.created_at, DocumentRecord.document_id)
+            ).scalars()
+            return [_detach(row) for row in rows]
 
     def create_gate(
         self,

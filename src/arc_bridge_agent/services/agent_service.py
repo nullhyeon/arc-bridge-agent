@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
-from arc_bridge_agent.config import AppConfig
+from arc_bridge_agent.config import AppConfig, MissingConfigurationError
+from arc_bridge_agent.parsers import LlamaParseDocumentParser
 from arc_bridge_agent.persistence.repositories import ArcBridgeRepository, record_to_dict
 from arc_bridge_agent.playbooks import load_playbook
 from arc_bridge_agent.sample_cases import sample_applicant, sample_documents
@@ -15,11 +16,25 @@ from arc_bridge_agent.schemas import (
     OfficerDecisionRecord,
     OnboardingStatus,
     ParsedDocument,
+    DocumentType,
 )
+from arc_bridge_agent.services.file_storage import LocalFileStorage
 from arc_bridge_agent.services.workflow_runner import WorkflowRunner
 
 
 class ConflictError(Exception):
+    pass
+
+
+class DocumentParsingError(Exception):
+    pass
+
+
+class ParserResultError(Exception):
+    pass
+
+
+class ServiceConfigurationError(Exception):
     pass
 
 
@@ -30,10 +45,14 @@ class AgentService:
         repository: ArcBridgeRepository,
         reasoning_client: Any | None = None,
         config: AppConfig | None = None,
+        document_parser: Any | None = None,
+        file_storage: LocalFileStorage | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
         self.config = config
+        self.document_parser = document_parser
+        self.file_storage = file_storage or LocalFileStorage()
 
     def create_case(self, *, playbook_id: str, applicant: ApplicantSummary) -> dict[str, Any]:
         load_playbook(playbook_id)
@@ -65,7 +84,15 @@ class AgentService:
             self.repository.save_document(case_id=state.case_id, document=document)
         return self.case_summary(state.case_id)
 
-    def add_document(self, *, case_id: str, document: ParsedDocument) -> dict[str, Any]:
+    def add_document(
+        self,
+        *,
+        case_id: str,
+        document: ParsedDocument,
+        source_type: str = "structured_json",
+        file_path: str | None = None,
+        file_hash: str | None = None,
+    ) -> dict[str, Any]:
         record = self.repository.get_case_record(case_id)
         state = self.repository.get_case_state(case_id)
         state.documents = [
@@ -73,7 +100,13 @@ class AgentService:
         ]
         state.documents.append(document)
         state.onboarding_status = OnboardingStatus.DOCUMENTS_UPLOADED
-        self.repository.save_document(case_id=case_id, document=document)
+        self.repository.save_document(
+            case_id=case_id,
+            document=document,
+            source_type=source_type,
+            file_path=file_path,
+            file_hash=file_hash,
+        )
         self.repository.update_case_progress(
             state=state,
             playbook_id=record.playbook_id,
@@ -86,8 +119,75 @@ class AgentService:
             "case_id": case_id,
             "document_id": document.document_id,
             "document_type": document.document_type.value,
-            "source_type": "structured_json",
+            "source_type": source_type,
+            "file_path": file_path,
+            "file_hash": file_hash,
+            "parsed_document": document.model_dump(mode="json"),
         }
+
+    def upload_document_file(
+        self,
+        *,
+        case_id: str,
+        filename: str,
+        content: bytes,
+        document_type: str,
+    ) -> dict[str, Any]:
+        self.repository.get_case_record(case_id)
+        normalized_type = DocumentType(document_type)
+        document_id = f"doc-{normalized_type.value.replace('_', '-')}-{uuid4().hex[:8]}"
+        stored = self.file_storage.save_upload(
+            case_id=case_id,
+            document_id=document_id,
+            filename=filename,
+            content=content,
+        )
+
+        try:
+            parser = self._document_parser()
+        except MissingConfigurationError as exc:
+            raise ServiceConfigurationError(str(exc)) from exc
+
+        try:
+            parsed = parser.parse_document(stored.path, normalized_type)
+        except Exception as exc:
+            raise DocumentParsingError(str(exc)) from exc
+
+        try:
+            parsed_document = ParsedDocument.model_validate(parsed)
+        except Exception as exc:
+            raise ParserResultError("parser_result_schema_invalid") from exc
+
+        normalized_document = self._normalize_parsed_document(
+            parsed_document,
+            document_id=document_id,
+            document_type=normalized_type,
+        )
+        return self.add_document(
+            case_id=case_id,
+            document=normalized_document,
+            source_type="uploaded_file",
+            file_path=stored.path.as_posix(),
+            file_hash=stored.file_hash,
+        )
+
+    def list_documents(self, *, case_id: str) -> list[dict[str, Any]]:
+        self.repository.get_case_record(case_id)
+        documents = []
+        for record in self.repository.list_documents(case_id):
+            documents.append(
+                {
+                    "document_id": record.document_id,
+                    "case_id": record.case_id,
+                    "document_type": record.document_type,
+                    "source_type": record.source_type,
+                    "file_path": record.file_path,
+                    "file_hash": record.file_hash,
+                    "parsed_document": record.parsed_document_json,
+                    "created_at": record.created_at.isoformat(),
+                }
+            )
+        return documents
 
     def run_case(self, *, case_id: str) -> dict[str, Any]:
         record = self.repository.get_case_record(case_id)
@@ -193,6 +293,35 @@ class AgentService:
             repository=self.repository,
             reasoning_client=self.reasoning_client,
             config=self.config,
+        )
+
+    def _document_parser(self) -> Any:
+        if self.document_parser is not None:
+            return self.document_parser
+        config = self.config or AppConfig.from_env()
+        return LlamaParseDocumentParser(config)
+
+    def _normalize_parsed_document(
+        self,
+        document: ParsedDocument,
+        *,
+        document_id: str,
+        document_type: DocumentType,
+    ) -> ParsedDocument:
+        return document.model_copy(
+            update={
+                "document_id": document_id,
+                "document_type": document_type,
+                "fields": [
+                    field.model_copy(
+                        update={
+                            "document_id": document_id,
+                            "document_type": document_type,
+                        }
+                    )
+                    for field in document.fields
+                ],
+            }
         )
 
     def _decision_for_gate(

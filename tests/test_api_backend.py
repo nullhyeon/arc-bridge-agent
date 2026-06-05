@@ -10,10 +10,12 @@ from arc_bridge_agent.schemas import (
     CaseState,
     ConversionDecision,
     DocumentType,
+    ExtractedField,
     ExceptionDecision,
     OfficerDecision,
     OfficerReviewSummaryDraft,
     OnboardingStatus,
+    ParsedDocument,
     RecoveryActionDraft,
     SupplementRequestDraft,
 )
@@ -57,9 +59,54 @@ class FakeReasoningClient:
         )
 
 
-def client_for(tmp_path: Path) -> TestClient:
+class FakeDocumentParser:
+    def __init__(self, *, fail: bool = False):
+        self.fail = fail
+
+    def parse_document(self, path, document_type):
+        if self.fail:
+            raise RuntimeError("parser service unavailable")
+        normalized_type = DocumentType(document_type)
+        document_id = Path(path).stem
+        values_by_type = {
+            DocumentType.PASSPORT: {"full_name": "ZHANG WEI", "birth_date": "2001-03-15"},
+            DocumentType.VISA: {"full_name": "ZHANG WEI", "visa_type": "D-2"},
+            DocumentType.ADMISSION_LETTER: {
+                "student_name": "WEI ZHANG",
+                "school_name": "Jeonbuk Global University",
+            },
+            DocumentType.TUITION_INVOICE: {"student_name": "WEI ZHANG", "amount": "3500000"},
+            DocumentType.RESIDENCE_PROOF: {
+                "resident_name": "ZHANG WEI",
+                "address": "Jeonju Dormitory",
+            },
+        }
+        return ParsedDocument(
+            document_id=document_id,
+            document_type=normalized_type,
+            fields=[
+                ExtractedField(
+                    document_id=document_id,
+                    document_type=normalized_type,
+                    field_name=field_name,
+                    value=value,
+                    confidence=0.9,
+                    evidence_ref=f"{document_id}:{field_name}",
+                )
+                for field_name, value in values_by_type.get(normalized_type, {}).items()
+            ],
+            raw_text_ref=f"fake_parser:{Path(path).name}",
+        )
+
+
+def client_for(tmp_path: Path, *, document_parser=None) -> TestClient:
     database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
-    app = create_app(database_url=database_url, reasoning_client=FakeReasoningClient())
+    app = create_app(
+        database_url=database_url,
+        reasoning_client=FakeReasoningClient(),
+        document_parser=document_parser or FakeDocumentParser(),
+        upload_storage_root=tmp_path / "storage" / "uploads",
+    )
     return TestClient(app)
 
 
@@ -110,6 +157,145 @@ def test_structured_document_input_is_saved_and_reflected_in_case_state(tmp_path
     restored = CaseState.model_validate(case_detail["state"])
     assert [doc.document_id for doc in restored.documents] == [document.document_id]
     assert restored.documents[0].document_type == DocumentType.PASSPORT
+
+
+def test_document_file_upload_saves_file_parses_document_and_lists_documents(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    structured_document = sample_documents("student")[0]
+    structured_response = client.post(
+        f"/cases/{case['case_id']}/documents",
+        json={"document": structured_document.model_dump(mode="json")},
+    )
+    assert structured_response.status_code == 201
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.VISA.value},
+        files={"file": ("customer-name.pdf", b"Visa Type: D-2\n", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["case_id"] == case["case_id"]
+    assert body["document_type"] == DocumentType.VISA.value
+    assert body["source_type"] == "uploaded_file"
+    assert body["file_hash"]
+    assert body["file_path"].endswith("/original.pdf")
+    assert body["parsed_document"]["document_id"] == body["document_id"]
+    assert body["parsed_document"]["document_type"] == DocumentType.VISA.value
+
+    stored_file = Path(body["file_path"])
+    assert stored_file.exists()
+    assert stored_file.name == "original.pdf"
+    assert "customer-name" not in str(stored_file)
+
+    documents = client.get(f"/cases/{case['case_id']}/documents").json()
+    assert [doc["source_type"] for doc in documents] == ["structured_json", "uploaded_file"]
+    uploaded = documents[1]
+    assert uploaded["file_hash"] == body["file_hash"]
+    assert uploaded["file_path"] == body["file_path"]
+    assert uploaded["parsed_document"]["document_id"] == body["document_id"]
+
+    db_documents = client.app.state.repository.list_documents(case["case_id"])
+    db_uploaded = next(doc for doc in db_documents if doc.source_type == "uploaded_file")
+    assert db_uploaded.file_hash == body["file_hash"]
+    assert db_uploaded.file_path == body["file_path"]
+    assert db_uploaded.parsed_document_json["document_id"] == body["document_id"]
+
+    case_detail = client.get(f"/cases/{case['case_id']}").json()
+    restored = CaseState.model_validate(case_detail["state"])
+    assert body["document_id"] in {document.document_id for document in restored.documents}
+
+
+def test_uploaded_documents_can_drive_workflow_run(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    for document_type in (
+        DocumentType.PASSPORT,
+        DocumentType.VISA,
+        DocumentType.ADMISSION_LETTER,
+        DocumentType.TUITION_INVOICE,
+    ):
+        response = client.post(
+            f"/cases/{case['case_id']}/document-files",
+            data={"document_type": document_type.value},
+            files={"file": (f"{document_type.value}.pdf", b"document text\n", "application/pdf")},
+        )
+        assert response.status_code == 201
+
+    run = client.post(f"/cases/{case['case_id']}/run").json()
+
+    assert run["run_status"] == "waiting_human"
+    assert run["gate"]["gate_type"] == "onboarding_officer_decision"
+
+
+def test_document_file_upload_rejects_invalid_document_type_extension_and_size(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    bad_type = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": "not_a_document"},
+        files={"file": ("passport.pdf", b"document", "application/pdf")},
+    )
+    assert bad_type.status_code == 422
+
+    bad_extension = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("passport.exe", b"document", "application/octet-stream")},
+    )
+    assert bad_extension.status_code == 400
+
+    too_large = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("passport.pdf", b"x" * (10 * 1024 * 1024 + 1), "application/pdf")},
+    )
+    assert too_large.status_code == 413
+
+
+def test_parser_failure_does_not_persist_document_or_state(tmp_path: Path):
+    client = client_for(tmp_path, document_parser=FakeDocumentParser(fail=True))
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("passport.pdf", b"document", "application/pdf")},
+    )
+
+    assert response.status_code == 502
+    assert client.get(f"/cases/{case['case_id']}/documents").json() == []
+    case_detail = client.get(f"/cases/{case['case_id']}").json()
+    restored = CaseState.model_validate(case_detail["state"])
+    assert restored.documents == []
 
 
 def test_unknown_playbook_returns_bad_request(tmp_path: Path):
