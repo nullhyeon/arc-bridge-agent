@@ -41,6 +41,8 @@ UNCONDITIONAL_NEXT: dict[str, str | None] = {
     "check_transaction_evidence": "classify_transaction_exception",
     "classify_transaction_exception": "generate_recovery_action",
     "generate_recovery_action": "route_after_exception",
+    "retrieve_transaction_policy_context": "create_transaction_policy_assessment",
+    "create_transaction_policy_assessment": "wait_for_exception_review",
     "wait_for_exception_review": "apply_exception_decision",
     "apply_exception_decision": "update_transaction_status",
     "update_transaction_status": "receive_arc_document",
@@ -68,8 +70,8 @@ OFFICER_NEXT = {
 EXCEPTION_NEXT = {
     RouteKey.TRANSACTION_NORMAL.value: "update_transaction_status",
     RouteKey.USER_SUPPLEMENT_REQUIRED.value: "update_transaction_status",
-    RouteKey.OFFICER_REVIEW_REQUIRED.value: "wait_for_exception_review",
-    RouteKey.MANUAL_REVIEW_REQUIRED.value: "wait_for_exception_review",
+    RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
+    RouteKey.MANUAL_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
 }
 
 CONVERSION_NEXT = {

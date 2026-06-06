@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
@@ -301,6 +301,10 @@ class PolicyGroundedAssessment(BaseModel):
     assessment_id: str = Field(default_factory=lambda: f"policy-assessment-{uuid4().hex[:8]}")
     case_id: str
     playbook_id: str
+    assessment_context: Literal["onboarding_review", "transaction_exception"] = "onboarding_review"
+    transaction_id: str | None = None
+    event_id: str | None = None
+    purpose_id: str | None = None
     prompt_version: str = "1.0.0"
     model: str = "unknown"
     confidence: float = Field(ge=0, le=1)
@@ -461,6 +465,7 @@ class ExceptionReviewPacket(BaseModel):
     recommended_actions: list[str] = Field(default_factory=list)
     summary: str
     evidence_refs: list[str] = Field(default_factory=list)
+    policy_assessment: PolicyGroundedAssessment | None = None
 
 
 class ExceptionReviewDecision(BaseModel):

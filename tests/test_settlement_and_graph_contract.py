@@ -114,6 +114,8 @@ def test_graph_contract_node_names_are_registered():
         "classify_transaction_exception",
         "generate_recovery_action",
         "route_after_exception",
+        "retrieve_transaction_policy_context",
+        "create_transaction_policy_assessment",
         "wait_for_exception_review",
         "apply_exception_decision",
         "update_transaction_status",
@@ -143,6 +145,10 @@ def test_graph_runs_student_path_with_mock_gates_and_audit(tmp_path: Path):
     assert state.transaction_evidence_checks
     assert state.transaction_exception_results[-1].default_route == RouteKey.OFFICER_REVIEW_REQUIRED
     assert state.exception_review_packets
+    packet = state.exception_review_packets[-1]
+    assert packet.policy_assessment is not None
+    assert packet.policy_assessment.assessment_context == "transaction_exception"
+    assert packet.policy_assessment.transaction_id == state.transaction_exception_results[-1].transaction_id
     assert state.exception_review_decisions
     assert state.conversion_packet is not None
     assert state.conversion_decision is not None
@@ -152,6 +158,8 @@ def test_graph_runs_student_path_with_mock_gates_and_audit(tmp_path: Path):
     assert "TRANSACTION_EVENT_RECEIVED" in audit_text
     assert "TRANSACTION_EVIDENCE_CHECKED" in audit_text
     assert "EXCEPTION_ROUTED" in audit_text
+    assert "TRANSACTION_POLICY_CONTEXT_RETRIEVED" in audit_text
+    assert "TRANSACTION_POLICY_ASSESSMENT_CREATED" in audit_text
     assert "EXCEPTION_DECISION_RECORDED" in audit_text
     assert "CONVERSION_DECISION_RECORDED" in audit_text
 

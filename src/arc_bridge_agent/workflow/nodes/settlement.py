@@ -4,6 +4,7 @@ from typing import Any
 from uuid import uuid4
 
 from arc_bridge_agent.banking import BankingSandbox
+from arc_bridge_agent.policy_rag import OpenAIEmbeddingClient, TransactionPolicyRagService
 from arc_bridge_agent.rules import RuleEngine
 from arc_bridge_agent.schemas import (
     ExceptionDecision,
@@ -11,6 +12,7 @@ from arc_bridge_agent.schemas import (
     ExceptionReviewPacket,
     OnboardingStatus,
     RecoveryAction,
+    RetrievedPolicyRef,
     RouteKey,
 )
 from arc_bridge_agent.settlement import SettlementService
@@ -178,6 +180,60 @@ def route_after_exception(payload: dict[str, Any]) -> dict[str, Any]:
     return save(payload, state)
 
 
+def retrieve_transaction_policy_context(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    event = state.transaction_events[-1]
+    result = state.transaction_exception_results[-1]
+    retrieval = _transaction_policy_rag_service(payload).retrieve_transaction_policy_context(
+        state=state,
+        playbook=playbook(payload),
+        event=event,
+        exception_result=result,
+    )
+    payload["transaction_policy_retrieval_id"] = retrieval.retrieval_id
+    payload["transaction_policy_query"] = retrieval.query
+    payload["retrieved_transaction_policy_refs"] = [
+        ref.model_dump(mode="json") for ref in retrieval.retrieved_policy_refs
+    ]
+    audit(
+        payload,
+        state,
+        event_type="TRANSACTION_POLICY_CONTEXT_RETRIEVED",
+        actor_type="policy_rag",
+        message="Retrieved policy context for transaction exception",
+        audit_payload=retrieval,
+    )
+    return save(payload, state)
+
+
+def create_transaction_policy_assessment(payload: dict[str, Any]) -> dict[str, Any]:
+    state = case(payload)
+    event = state.transaction_events[-1]
+    result = state.transaction_exception_results[-1]
+    refs = [
+        RetrievedPolicyRef.model_validate(ref)
+        for ref in payload.get("retrieved_transaction_policy_refs", [])
+    ]
+    assessment = _transaction_policy_rag_service(payload).create_transaction_exception_assessment(
+        state=state,
+        playbook=playbook(payload),
+        event=event,
+        exception_result=result,
+        policy_refs=refs,
+    )
+    state.policy_assessments.append(assessment)
+    payload["transaction_policy_assessment_id"] = assessment.assessment_id
+    audit(
+        payload,
+        state,
+        event_type="TRANSACTION_POLICY_ASSESSMENT_CREATED",
+        actor_type="policy_rag",
+        message="Created policy-grounded assessment for transaction exception",
+        audit_payload=assessment,
+    )
+    return save(payload, state)
+
+
 def create_exception_review_packet(
     payload: dict[str, Any],
     *,
@@ -185,14 +241,18 @@ def create_exception_review_packet(
 ) -> dict[str, Any]:
     state = case(payload)
     result = state.transaction_exception_results[-1]
+    policy_assessment = _latest_transaction_policy_assessment(state, result.transaction_id)
     packet = ExceptionReviewPacket(
         packet_id=f"exception-review-{uuid4().hex[:8]}",
         case_id=state.case_id,
         event_id=result.event_id or result.transaction_id,
         findings=result.findings,
         recommended_actions=result.recommended_actions,
-        summary="Transaction exception requires officer review.",
+        summary=policy_assessment.summary
+        if policy_assessment
+        else "Transaction exception requires officer review.",
         evidence_refs=[ref for finding in result.findings for ref in finding.evidence_refs],
+        policy_assessment=policy_assessment,
     )
     state.exception_review_packets.append(packet)
     if include_demo_decision:
@@ -233,6 +293,42 @@ def apply_exception_decision(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload=decision,
     )
     return save(payload, state)
+
+
+class _NoopEmbeddingClient:
+    model = "unavailable"
+
+    def embed(self, text: str) -> list[float]:
+        raise RuntimeError("Policy embedding client is unavailable.")
+
+
+def _transaction_policy_rag_service(payload: dict[str, Any]) -> TransactionPolicyRagService:
+    return TransactionPolicyRagService(
+        repository=payload.get("policy_repository"),
+        embedding_client=_transaction_policy_embedding_client(payload),
+        reasoning_client=llm(payload),
+    )
+
+
+def _transaction_policy_embedding_client(payload: dict[str, Any]) -> Any:
+    if "policy_embedding_client" in payload:
+        return payload["policy_embedding_client"]
+    repository = payload.get("policy_repository")
+    if repository is None or not repository.list_policy_chunks():
+        return _NoopEmbeddingClient()
+    if "config" not in payload or payload["config"] is None:
+        raise RuntimeError("Transaction policy embedding requires AppConfig or policy_embedding_client.")
+    return OpenAIEmbeddingClient(payload["config"])
+
+
+def _latest_transaction_policy_assessment(state: Any, transaction_id: str):
+    for assessment in reversed(state.policy_assessments):
+        if (
+            assessment.assessment_context == "transaction_exception"
+            and assessment.transaction_id == transaction_id
+        ):
+            return assessment
+    return None
 
 
 def update_transaction_status(payload: dict[str, Any]) -> dict[str, Any]:

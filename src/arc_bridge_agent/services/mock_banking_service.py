@@ -8,6 +8,7 @@ from arc_bridge_agent.llm import EvidenceReasoningClient
 from arc_bridge_agent.persistence.models import BankingAccountRecord, BankingTransactionRecord
 from arc_bridge_agent.persistence.repositories import ArcBridgeRepository
 from arc_bridge_agent.playbooks import load_playbook
+from arc_bridge_agent.policy_rag import OpenAIEmbeddingClient, TransactionPolicyRagService
 from arc_bridge_agent.rules import RuleEngine
 from arc_bridge_agent.schemas import (
     DocumentType,
@@ -15,6 +16,7 @@ from arc_bridge_agent.schemas import (
     LimitedAccountState,
     OnboardingStatus,
     PlaybookConfig,
+    PolicyGroundedAssessment,
     RouteKey,
     TransactionEvent,
     TransactionEventType,
@@ -190,12 +192,21 @@ class MockBankingService:
             evidence_document_types=evidence,
         )
         result = self.rules.classify_transaction_exception(playbook, event.model_dump(mode="json"))
+        is_normal = RouteKey(result.default_route) == RouteKey.TRANSACTION_NORMAL
+        policy_assessment = None
+        if not is_normal:
+            policy_assessment = self._transaction_policy_assessment(
+                case_record=case_record,
+                playbook=playbook,
+                event=event,
+                result=result,
+            )
         agent_result = self._agent_result_json(
             result=result,
             playbook=playbook,
             case_id=account.case_id,
+            policy_assessment=policy_assessment,
         )
-        is_normal = RouteKey(result.default_route) == RouteKey.TRANSACTION_NORMAL
         balance_before = account.balance
         balance_after = balance_before - amount if is_normal else balance_before
         update_balance = is_normal
@@ -207,6 +218,7 @@ class MockBankingService:
                 case_record=case_record,
                 event=event,
                 result=result,
+                policy_assessment=policy_assessment,
             )
             agent_result["gate"] = gate
 
@@ -379,6 +391,7 @@ class MockBankingService:
         result: TransactionExceptionResult,
         playbook: PlaybookConfig,
         case_id: str,
+        policy_assessment: PolicyGroundedAssessment | None = None,
     ) -> dict[str, Any]:
         data: dict[str, Any] = {
             "route": RouteKey(result.default_route).value,
@@ -386,6 +399,8 @@ class MockBankingService:
             "recommended_actions": result.recommended_actions,
             "findings": [finding.model_dump(mode="json") for finding in result.findings],
         }
+        if policy_assessment is not None:
+            data["policy_assessment"] = self._policy_assessment_summary(policy_assessment)
         if result.risk_signals or result.recommended_actions:
             draft = self._reasoning_client().generate_recovery_explanation(
                 case_id=case_id,
@@ -402,6 +417,7 @@ class MockBankingService:
         case_record: Any,
         event: TransactionEvent,
         result: TransactionExceptionResult,
+        policy_assessment: PolicyGroundedAssessment | None,
     ) -> dict[str, Any]:
         packet = ExceptionReviewPacket(
             packet_id=f"exception-review-{uuid4().hex[:8]}",
@@ -409,14 +425,18 @@ class MockBankingService:
             event_id=event.event_id,
             findings=result.findings,
             recommended_actions=result.recommended_actions,
-            summary="Transaction exception requires officer review.",
+            summary=policy_assessment.summary
+            if policy_assessment
+            else "Transaction exception requires officer review.",
             evidence_refs=[ref for finding in result.findings for ref in finding.evidence_refs],
+            policy_assessment=policy_assessment,
         )
         self._append_agent_transaction(
             case_record=case_record,
             event=event,
             result=result,
             packet=packet,
+            policy_assessment=policy_assessment,
         )
         gate = self.repository.create_gate(
             case_id=case_record.case_id,
@@ -440,10 +460,16 @@ class MockBankingService:
         event: TransactionEvent,
         result: TransactionExceptionResult,
         packet: ExceptionReviewPacket | None = None,
+        policy_assessment: PolicyGroundedAssessment | None = None,
     ) -> None:
         state = self.repository.get_case_state(case_record.case_id)
         state.transaction_events.append(event)
         state.transaction_exception_results.append(result)
+        if policy_assessment is not None and all(
+            existing.assessment_id != policy_assessment.assessment_id
+            for existing in state.policy_assessments
+        ):
+            state.policy_assessments.append(policy_assessment)
         if packet is not None:
             state.exception_review_packets.append(packet)
         self.repository.update_case_progress(
@@ -462,6 +488,39 @@ class MockBankingService:
         if self.reasoning_client is not None:
             return self.reasoning_client
         return EvidenceReasoningClient(self.config or AppConfig.from_env())
+
+    def _transaction_policy_assessment(
+        self,
+        *,
+        case_record: Any,
+        playbook: PlaybookConfig,
+        event: TransactionEvent,
+        result: TransactionExceptionResult,
+    ) -> PolicyGroundedAssessment:
+        state = self.repository.get_case_state(case_record.case_id)
+        return TransactionPolicyRagService(
+            repository=self.repository,
+            embedding_client=self._transaction_policy_embedding_client(),
+            reasoning_client=self._reasoning_client(),
+        ).create_transaction_exception_assessment(
+            state=state,
+            playbook=playbook,
+            event=event,
+            exception_result=result,
+        )
+
+    def _transaction_policy_embedding_client(self) -> Any:
+        if not self.repository.list_policy_chunks():
+            return _NoopEmbeddingClient()
+        return OpenAIEmbeddingClient(self.config or AppConfig.from_env())
+
+    def _policy_assessment_summary(self, assessment: PolicyGroundedAssessment) -> dict[str, Any]:
+        return {
+            "assessment_id": assessment.assessment_id,
+            "summary": assessment.summary,
+            "policy_ref_ids": [ref.chunk_id for ref in assessment.retrieved_policy_refs],
+            "limitations": assessment.limitations,
+        }
 
     def _account_response(self, account: BankingAccountRecord) -> dict[str, Any]:
         return {
@@ -501,3 +560,10 @@ class MockBankingService:
 
     def _normalized(self, value: str) -> str:
         return value.strip().lower()
+
+
+class _NoopEmbeddingClient:
+    model = "unavailable"
+
+    def embed(self, text: str) -> list[float]:
+        raise RuntimeError("Policy embedding client is unavailable.")

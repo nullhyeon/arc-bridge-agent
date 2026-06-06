@@ -13,8 +13,11 @@ from arc_bridge_agent.policy_rag import (
     PolicyAssessmentService,
     PolicyIngestionService,
     PolicyRetriever,
+    TransactionPolicyRagService,
     cosine_similarity,
 )
+from arc_bridge_agent.banking import BankingSandbox
+from arc_bridge_agent.rules import RuleEngine
 from arc_bridge_agent.sample_cases import sample_applicant
 from arc_bridge_agent.schemas import (
     CaseState,
@@ -46,6 +49,16 @@ class FakeEmbeddingClient:
             "salary",
             "payee",
             "remittance",
+            "housing",
+            "deposit",
+            "transfer",
+            "exception",
+            "pending",
+            "review",
+            "limit",
+            "lease",
+            "recipient",
+            "evidence",
         ]
         return [1.0 if term in lowered else 0.0 for term in terms]
 
@@ -214,6 +227,66 @@ def test_policy_assessment_uses_retrieved_refs():
     assert assessment.retrieved_policy_refs == [ref]
     assert assessment.officer_checkpoints
     assert assessment.related_finding_ids == ["finding-name-1"]
+
+
+def test_transaction_policy_rag_builds_query_and_assessment_context(tmp_path: Path):
+    repository = repository_for(tmp_path)
+    embedding = FakeEmbeddingClient()
+    PolicyIngestionService(repository=repository, embedding_client=embedding).ingest_directory(
+        Path("policy_corpus")
+    )
+    state = CaseState(case_id="case-transaction", applicant=sample_applicant("student"))
+    playbook = load_playbook("student")
+    event = BankingSandbox().create_transaction_event(
+        "student_housing_deposit_failed",
+        case_id=state.case_id,
+    )
+    exception_result = RuleEngine().classify_transaction_exception(
+        playbook,
+        event.model_dump(mode="json"),
+    )
+    service = TransactionPolicyRagService(
+        repository=repository,
+        embedding_client=embedding,
+        reasoning_client=FakeReasoningClient(),
+    )
+
+    query = service.build_query_from_transaction_exception(
+        state=state,
+        playbook=playbook,
+        event=event,
+        exception_result=exception_result,
+    )
+    retrieval = service.retrieve_transaction_policy_context(
+        state=state,
+        playbook=playbook,
+        event=event,
+        exception_result=exception_result,
+    )
+    assessment = service.create_transaction_exception_assessment(
+        state=state,
+        playbook=playbook,
+        event=event,
+        exception_result=exception_result,
+        policy_refs=retrieval.retrieved_policy_refs,
+    )
+
+    assert "transaction_exception" in query
+    assert "PENDING_REVIEW" in query
+    assert "housing_deposit" in query
+    assert "lease_contract" in query
+    assert retrieval.retrieved_policy_refs
+    assert any(
+        "TX-002" in ref.section or "TX-007" in ref.section
+        for ref in retrieval.retrieved_policy_refs
+    )
+    assert assessment.assessment_context == "transaction_exception"
+    assert assessment.transaction_id == exception_result.transaction_id
+    assert assessment.event_id == exception_result.event_id
+    assert assessment.purpose_id == "housing_deposit"
+    assert assessment.retrieved_policy_refs == retrieval.retrieved_policy_refs
+    saved = repository.list_policy_assessments(state.case_id)
+    assert saved[-1].assessment_json["assessment_context"] == "transaction_exception"
 
 
 def test_review_packet_includes_policy_assessment_and_does_not_set_human_decision():

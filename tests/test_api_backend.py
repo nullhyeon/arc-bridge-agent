@@ -771,6 +771,9 @@ def test_banking_normal_tuition_transfer_succeeds_and_deducts_balance(tmp_path: 
     assert body["balance_before"] == 5_000_000
     assert body["balance_after"] == 1_500_000
     assert body["agent_result_json"]["route"] == "transaction_normal"
+    assert "policy_assessment" not in body["agent_result_json"]
+    assert client.app.state.repository.list_policy_assessments(case["case_id"]) == []
+    assert client.app.state.repository.list_policy_retrieval_logs(case["case_id"]) == []
 
     fetched = client.get(f"/banking/accounts/{account['account_id']}").json()
     assert fetched["balance"] == 1_500_000
@@ -805,11 +808,29 @@ def test_banking_risky_housing_transfer_is_pending_and_creates_human_gate(tmp_pa
     assert set(body["agent_result_json"]["risk_signals"]).issuperset(
         {"LIMIT_EXCEEDED", "PAYEE_MISMATCH", "MISSING_REQUIRED_EVIDENCE"}
     )
+    policy_assessment = body["agent_result_json"]["policy_assessment"]
+    assert policy_assessment["assessment_id"]
+    assert policy_assessment["summary"]
+    assert policy_assessment["policy_ref_ids"] == []
+    assert policy_assessment["limitations"]
 
     gates = client.get(f"/cases/{case['case_id']}/gates").json()
     assert len(gates) == 1
     assert gates[0]["gate_type"] == "transaction_exception_review"
     assert gates[0]["status"] == "pending"
+
+    case_detail = client.get(f"/cases/{case['case_id']}").json()
+    state = CaseState.model_validate(case_detail["state"])
+    assert state.policy_assessments
+    assert state.policy_assessments[-1].assessment_context == "transaction_exception"
+    assert state.policy_assessments[-1].transaction_id == body["transaction_id"]
+    assert state.policy_assessments[-1].retrieved_policy_refs == []
+    assert state.exception_review_packets
+    assert state.exception_review_packets[-1].policy_assessment is not None
+    assert state.exception_review_packets[-1].policy_assessment.assessment_id == policy_assessment["assessment_id"]
+    retrieval_logs = client.app.state.repository.list_policy_retrieval_logs(case["case_id"])
+    assert "lease_contract" in retrieval_logs[-1].query
+    assert "landlord_account" in retrieval_logs[-1].query
 
 
 def test_banking_officer_approval_executes_pending_transfer(tmp_path: Path):

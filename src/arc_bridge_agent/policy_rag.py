@@ -18,6 +18,8 @@ from arc_bridge_agent.schemas import (
     PolicyGroundedAssessment,
     PolicyRetrievalResult,
     RetrievedPolicyRef,
+    TransactionEvent,
+    TransactionExceptionResult,
     ValidationFinding,
 )
 
@@ -210,7 +212,7 @@ class PolicyAssessmentService:
         *,
         state: CaseState,
         playbook: PlaybookConfig,
-        findings: list[ValidationFinding],
+        findings: list[Any],
         policy_refs: list[RetrievedPolicyRef],
     ) -> PolicyGroundedAssessment:
         if not policy_refs:
@@ -252,6 +254,155 @@ class PolicyAssessmentService:
                         "limitations": limitations,
                     }
                 )
+        if self.repository is not None:
+            self.repository.save_policy_assessment(assessment)
+        return assessment
+
+
+class TransactionPolicyRagService:
+    def __init__(
+        self,
+        *,
+        repository: ArcBridgeRepository | None,
+        embedding_client: Any,
+        reasoning_client: Any,
+    ):
+        self.repository = repository
+        self.embedding_client = embedding_client
+        self.reasoning_client = reasoning_client
+
+    def build_query_from_transaction_exception(
+        self,
+        *,
+        state: CaseState,
+        playbook: PlaybookConfig,
+        event: TransactionEvent,
+        exception_result: TransactionExceptionResult,
+    ) -> str:
+        query_parts: list[str] = [
+            playbook.playbook_id,
+            state.onboarding_status.value,
+            "settlement_mode",
+            "transaction_exception",
+            "limited account",
+            "policy",
+            _enum_value(event.event_type),
+            event.purpose_id or "",
+            event.purpose or "",
+            _enum_value(event.sandbox_result),
+            _enum_value(exception_result.default_route),
+            *(event.sandbox_reason_codes or []),
+            *(exception_result.risk_signals or []),
+            *(exception_result.recommended_actions or []),
+            *[_enum_value(document_type) for document_type in event.evidence_document_types],
+        ]
+        purpose_config = playbook.transaction_purposes.get(event.purpose_id or "")
+        if purpose_config is not None:
+            query_parts.extend(
+                _enum_value(document_type) for document_type in purpose_config.required_evidence
+            )
+        route_value = _enum_value(exception_result.default_route)
+        is_reviewed_transfer = (
+            _enum_value(event.event_type) == "TRANSFER"
+            and route_value in {"officer_review_required", "manual_review_required"}
+        )
+        if _enum_value(event.sandbox_result) == "PENDING_REVIEW" or is_reviewed_transfer:
+            query_parts.extend(
+                [
+                    "PENDING_REVIEW",
+                    "pending review",
+                    "pre authorization",
+                    "transfer blocked before execution",
+                    "balance hold",
+                    "officer review",
+                ]
+            )
+        if event.limit and event.amount > event.limit:
+            query_parts.extend(["LIMIT_EXCEEDED", "amount_within_limit", "limit exceeded"])
+        if _has_mismatch(event.payee_name, event.expected_payee_name):
+            query_parts.extend(["PAYEE_MISMATCH", "payee_match", "recipient verification"])
+        if _has_mismatch(event.payer_name, event.expected_payer_name):
+            query_parts.extend(["SALARY_PAYER_MISMATCH", "salary_payer_match", "employer payroll"])
+        for finding in exception_result.findings:
+            query_parts.extend(
+                [
+                    finding.finding_type,
+                    finding.rule_id,
+                    finding.recommended_action,
+                    _enum_value(finding.default_route),
+                ]
+            )
+        return " ".join(str(part) for part in query_parts if part)
+
+    def retrieve_transaction_policy_context(
+        self,
+        *,
+        state: CaseState,
+        playbook: PlaybookConfig,
+        event: TransactionEvent,
+        exception_result: TransactionExceptionResult,
+        top_k: int = DEFAULT_TOP_K,
+        score_threshold: float = DEFAULT_SCORE_THRESHOLD,
+    ) -> PolicyRetrievalResult:
+        query = self.build_query_from_transaction_exception(
+            state=state,
+            playbook=playbook,
+            event=event,
+            exception_result=exception_result,
+        )
+        if self.repository is None:
+            return PolicyRetrievalResult(
+                case_id=state.case_id,
+                query=query,
+                top_k=top_k,
+                score_threshold=score_threshold,
+                retrieved_policy_refs=[],
+                embedding_model=getattr(self.embedding_client, "model", "unknown"),
+            )
+        return PolicyRetriever(
+            repository=self.repository,
+            embedding_client=self.embedding_client,
+        ).retrieve(
+            case_id=state.case_id,
+            query=query,
+            top_k=top_k,
+            score_threshold=score_threshold,
+        )
+
+    def create_transaction_exception_assessment(
+        self,
+        *,
+        state: CaseState,
+        playbook: PlaybookConfig,
+        event: TransactionEvent,
+        exception_result: TransactionExceptionResult,
+        policy_refs: list[RetrievedPolicyRef] | None = None,
+    ) -> PolicyGroundedAssessment:
+        refs = policy_refs
+        if refs is None:
+            refs = self.retrieve_transaction_policy_context(
+                state=state,
+                playbook=playbook,
+                event=event,
+                exception_result=exception_result,
+            ).retrieved_policy_refs
+        assessment = PolicyAssessmentService(reasoning_client=self.reasoning_client).create_assessment(
+            state=state,
+            playbook=playbook,
+            findings=exception_result.findings,
+            policy_refs=refs,
+        )
+        assessment = assessment.model_copy(
+            update={
+                "assessment_context": "transaction_exception",
+                "transaction_id": exception_result.transaction_id,
+                "event_id": exception_result.event_id or event.event_id,
+                "purpose_id": exception_result.purpose_id or event.purpose_id,
+                "related_finding_ids": [
+                    finding.finding_id for finding in exception_result.findings
+                ],
+            }
+        )
         if self.repository is not None:
             self.repository.save_policy_assessment(assessment)
         return assessment
@@ -324,3 +475,11 @@ def _embedding_model_from_env() -> str | None:
 
     value = os.getenv("OPENAI_EMBEDDING_MODEL")
     return value.strip() if value and value.strip() else None
+
+
+def _enum_value(value: Any) -> str:
+    return str(getattr(value, "value", value))
+
+
+def _has_mismatch(left: str | None, right: str | None) -> bool:
+    return bool(left and right and left.strip().lower() != right.strip().lower())
