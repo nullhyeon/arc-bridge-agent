@@ -289,18 +289,6 @@ input:focus-visible {
   background: var(--jb-blue-soft);
 }
 
-.inspector-section--evidence pre {
-  max-height: 390px;
-  overflow: auto;
-  margin: 12px 0 0;
-  border-radius: 6px;
-  background: #101828;
-  color: #f9fafb;
-  font-size: 12px;
-  line-height: 1.45;
-  padding: 12px;
-}
-
 .progress-list {
   display: flex;
   gap: 10px;
@@ -569,6 +557,51 @@ input:focus-visible {
 
 .arc-upload-box input {
   max-width: 100%;
+}
+
+.evidence-body {
+  display: grid;
+  gap: 14px;
+  max-height: 420px;
+  overflow: auto;
+  margin-top: 12px;
+}
+
+.evidence-body section {
+  min-width: 0;
+}
+
+.evidence-body h3 {
+  margin: 0 0 6px;
+  color: var(--jb-navy);
+  font-size: 13px;
+}
+
+.evidence-body p,
+.evidence-body li {
+  overflow-wrap: anywhere;
+  color: var(--jb-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.evidence-body ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.evidence-body pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  border-radius: 6px;
+  background: #101828;
+  color: #f9fafb;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 12px;
 }
 
 @media (max-width: 900px) {
