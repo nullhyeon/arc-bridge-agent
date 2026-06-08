@@ -9,6 +9,7 @@ __pycache__/
 .venv/
 venv/
 data/
+storage/
 dist/
 build/
 *.egg-info/

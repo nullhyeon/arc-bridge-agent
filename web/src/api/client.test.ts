@@ -74,4 +74,29 @@ describe('ArcBridgeApi', () => {
       '/api/cases/case-1/gates/gate-1/decisions?mode=interactive',
     );
   });
+
+  it('binds the default browser fetch implementation', async () => {
+    const fetchMock = vi.fn(function (this: unknown) {
+      if (this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          case_id: 'case-1',
+          playbook_id: 'student',
+          run_status: 'created',
+          onboarding_status: 'CASE_CREATED',
+          state: {},
+        }),
+      } as Response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const api = new ArcBridgeApi('/api');
+
+    await api.getCase('case-1');
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/cases/case-1', expect.objectContaining({ method: 'GET' }));
+  });
 });

@@ -48,10 +48,15 @@ describe('demo domain', () => {
       accountStatus: 'limited',
       nextNode: 'apply_conversion_decision',
     })).toBe('conversion_review');
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'standard',
+      onboardingStatus: 'COMPLETED',
+    })).toBe('completed');
   });
 
   it('defines stable transaction presets', () => {
-    expect(bankingPresets.livingExpenseDeposit.amount).toBe(10_000_000);
+    expect(bankingPresets.livingExpenseDeposit.amount).toBe(15_000_000);
     expect(bankingPresets.normalTuitionTransfer.evidence_document_types).toEqual([
       'tuition_invoice',
       'admission_letter',

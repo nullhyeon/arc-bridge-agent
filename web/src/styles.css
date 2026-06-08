@@ -152,7 +152,7 @@ input:focus-visible {
 
 .journey-rail {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 1px;
   background: var(--jb-border);
   border-bottom: 1px solid var(--jb-border);
@@ -260,8 +260,10 @@ input:focus-visible {
 }
 
 .timeline-item {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   min-height: 42px;
   border: 1px solid var(--jb-border);
@@ -281,7 +283,9 @@ input:focus-visible {
 }
 
 .timeline-item small {
+  justify-self: end;
   color: var(--jb-text-muted);
+  white-space: nowrap;
 }
 
 .timeline-item--selected {
@@ -633,6 +637,10 @@ input:focus-visible {
 
   .journey-rail {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .journey-step:last-child {
+    grid-column: 1 / -1;
   }
 
   .workspace-grid {

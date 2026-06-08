@@ -28,6 +28,7 @@ export const journeyStages: Array<{ id: JourneyStage; label: string }> = [
   { id: 'transfer_review', label: '송금 사전심사' },
   { id: 'arc_upload', label: 'ARC 등록' },
   { id: 'conversion_review', label: '일반계좌 전환' },
+  { id: 'completed', label: '완료' },
 ];
 
 export function stageFromSnapshot(snapshot: StageSnapshot): JourneyStage {

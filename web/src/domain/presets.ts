@@ -2,7 +2,7 @@ import type { DepositRequest, TransferRequest } from '../api/client';
 
 export const bankingPresets = {
   livingExpenseDeposit: {
-    amount: 10_000_000,
+    amount: 15_000_000,
     currency: 'KRW',
     purpose_id: 'living_expense',
   } satisfies DepositRequest,

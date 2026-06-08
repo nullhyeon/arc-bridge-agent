@@ -62,7 +62,7 @@ export class ArcBridgeApi {
 
   constructor(
     baseUrl = import.meta.env.VITE_API_BASE_URL || '/api',
-    fetchImpl: FetchLike = fetch,
+    fetchImpl: FetchLike = globalThis.fetch.bind(globalThis),
   ) {
     this.baseUrl = baseUrl;
     this.fetchImpl = fetchImpl;

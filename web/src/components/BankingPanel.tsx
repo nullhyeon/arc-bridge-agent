@@ -9,6 +9,7 @@ export function BankingPanel({
   onNormalTransfer,
   onRiskyTransfer,
   isBusy,
+  accountStatus,
 }: {
   account: BankingAccountResponse;
   transactions: BankingTransactionResponse[];
@@ -16,6 +17,7 @@ export function BankingPanel({
   onNormalTransfer: () => void;
   onRiskyTransfer: () => void;
   isBusy: boolean;
+  accountStatus: 'limited' | 'standard';
 }) {
   return (
     <section className="workspace-panel">
@@ -28,7 +30,7 @@ export function BankingPanel({
       </div>
       <div className="account-strip">
         <div>
-          <span>제한계좌</span>
+          <span>{accountStatus === 'standard' ? '일반계좌' : '제한계좌'}</span>
           <strong>{account.account_id}</strong>
         </div>
         <div>

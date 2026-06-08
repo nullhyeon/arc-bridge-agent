@@ -100,6 +100,7 @@ export default function App() {
               onNormalTransfer={workspace.runNormalTuitionTransfer}
               onRiskyTransfer={workspace.runRiskyHousingTransfer}
               isBusy={isBusy}
+              accountStatus={workspace.accountStatus === 'standard' ? 'standard' : 'limited'}
             />
           ) : (
             <DocumentChecklistUpload

@@ -30,7 +30,7 @@ export function ArcConversionPanel({
         </div>
         <input
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.txt"
+          accept=".pdf,.png,.jpg,.jpeg"
           onChange={(event) => setFile(event.target.files?.[0])}
         />
       </div>

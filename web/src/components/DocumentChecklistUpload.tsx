@@ -38,7 +38,7 @@ export function DocumentChecklistUpload({
             </span>
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.txt"
+              accept=".pdf,.png,.jpg,.jpeg"
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (file) {
