@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light;
+  --jb-navy: #17345f;
+  --jb-blue: #0069b4;
+  --jb-blue-soft: #eaf4ff;
+  --jb-surface: #ffffff;
+  --jb-surface-muted: #f4f6f8;
+  --jb-border: #d8dee8;
+  --jb-text: #1f2937;
+  --jb-text-muted: #667085;
+  --jb-review: #b7791f;
+  --jb-review-bg: #fff7df;
+  --jb-success: #16803c;
+  --jb-success-bg: #e8f6ee;
+  --jb-danger: #b42318;
+  --jb-danger-bg: #fff1f0;
+  font-family: "Noto Sans KR", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 1180px;
+  background: var(--jb-surface-muted);
+  color: var(--jb-text);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.workspace-placeholder {
+  padding: 40px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: var(--jb-blue);
+  font-size: 13px;
+  font-weight: 700;
+}
