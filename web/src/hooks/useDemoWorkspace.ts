@@ -1,0 +1,135 @@
+import { useMemo, useState } from 'react';
+import { ArcBridgeApi, type DocumentUploadInput } from '../api/client';
+import type {
+  ApplicantSummary,
+  AuditEventResponse,
+  BankingAccountResponse,
+  BankingTransactionResponse,
+  CaseDetailResponse,
+  GateResponse,
+  PlaybookId,
+  WorkflowRunResponse,
+} from '../api/types';
+import { stageFromSnapshot, type JourneyStage } from '../domain/journey';
+import { playbooks } from '../domain/playbooks';
+import { buildTimeline, type TimelineItem } from '../domain/timeline';
+
+type DemoApi = Pick<
+  ArcBridgeApi,
+  | 'createCase'
+  | 'uploadDocumentBatch'
+  | 'runCase'
+  | 'getCase'
+  | 'listGates'
+  | 'listAuditEvents'
+  | 'createLimitedAccount'
+  | 'submitGateDecision'
+  | 'getAccount'
+  | 'createDeposit'
+  | 'createTransfer'
+  | 'listTransactions'
+>;
+
+export type ViewMode = 'customer' | 'officer';
+
+export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
+  const [playbookId, setPlaybookId] = useState<PlaybookId>('student');
+  const [caseDetail, setCaseDetail] = useState<CaseDetailResponse>();
+  const [currentGate, setCurrentGate] = useState<GateResponse>();
+  const [account, setAccount] = useState<BankingAccountResponse>();
+  const [transactions, setTransactions] = useState<BankingTransactionResponse[]>([]);
+  const [gates, setGates] = useState<GateResponse[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEventResponse[]>([]);
+  const [isBusy, setIsBusy] = useState(false);
+  const [progressLabel, setProgressLabel] = useState('Ready');
+
+  const applicant = playbooks[playbookId].defaultApplicant;
+  const accountStatus: 'none' | 'limited' | 'standard' = caseDetail?.onboarding_status === 'COMPLETED'
+    ? 'standard'
+    : account
+      ? 'limited'
+      : 'none';
+  const activeStage: JourneyStage = stageFromSnapshot({
+    caseId: caseDetail?.case_id,
+    gateType: currentGate?.gate_type,
+    accountStatus,
+    nextNode: caseDetail?.next_node,
+    onboardingStatus: caseDetail?.onboarding_status,
+  });
+  const viewMode: ViewMode = currentGate ? 'officer' : 'customer';
+  const timeline: TimelineItem[] = useMemo(
+    () => buildTimeline({ auditEvents, gates, transactions }),
+    [auditEvents, gates, transactions],
+  );
+
+  async function createCase(nextApplicant: ApplicantSummary = applicant) {
+    setIsBusy(true);
+    setProgressLabel('Creating case');
+    try {
+      const summary = await api.createCase({ playbook_id: playbookId, applicant: nextApplicant });
+      await refreshCase(summary.case_id);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
+  async function uploadInitialDocuments(inputs: DocumentUploadInput[]) {
+    if (!caseDetail) return;
+    setIsBusy(true);
+    setProgressLabel('Parsing documents');
+    try {
+      await api.uploadDocumentBatch(caseDetail.case_id, inputs);
+      setProgressLabel('Running agent');
+      const run = await api.runCase(caseDetail.case_id);
+      await refreshCase(caseDetail.case_id);
+      handleRun(run);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
+  async function refreshCase(caseId = caseDetail?.case_id) {
+    if (!caseId) return;
+    const [detail, nextGates, events] = await Promise.all([
+      api.getCase(caseId),
+      api.listGates(caseId),
+      api.listAuditEvents(caseId),
+    ]);
+    setCaseDetail(detail);
+    setGates(nextGates);
+    setAuditEvents(events);
+    setCurrentGate(nextGates.find((gate) => gate.status.toLowerCase() === 'pending'));
+  }
+
+  function handleRun(run: WorkflowRunResponse) {
+    if (run.gate) {
+      setCurrentGate(run.gate);
+    }
+  }
+
+  return {
+    playbookId,
+    setPlaybookId,
+    applicant,
+    caseDetail,
+    currentGate,
+    account,
+    setAccount,
+    transactions,
+    setTransactions,
+    gates,
+    auditEvents,
+    timeline,
+    isBusy,
+    progressLabel,
+    activeStage,
+    viewMode,
+    accountStatus,
+    createCase,
+    uploadInitialDocuments,
+    refreshCase,
+    api,
+  };
+}
