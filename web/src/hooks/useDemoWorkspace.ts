@@ -12,6 +12,7 @@ import type {
 } from '../api/types';
 import { stageFromSnapshot, type JourneyStage } from '../domain/journey';
 import { playbooks } from '../domain/playbooks';
+import { bankingPresets } from '../domain/presets';
 import { buildTimeline, type TimelineItem } from '../domain/timeline';
 
 type DemoApi = Pick<
@@ -103,6 +104,59 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     setCurrentGate(nextGates.find((gate) => gate.status.toLowerCase() === 'pending'));
   }
 
+  async function refreshBanking(accountId = account?.account_id) {
+    if (!accountId) return;
+    const [nextAccount, nextTransactions] = await Promise.all([
+      api.getAccount(accountId),
+      api.listTransactions(accountId),
+    ]);
+    setAccount(nextAccount);
+    setTransactions(nextTransactions);
+  }
+
+  async function runLivingExpenseDeposit() {
+    if (!account) return;
+    setIsBusy(true);
+    setProgressLabel('입금 처리 중');
+    try {
+      await api.createDeposit(account.account_id, bankingPresets.livingExpenseDeposit);
+      await refreshBanking(account.account_id);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
+  async function runNormalTuitionTransfer() {
+    if (!account) return;
+    setIsBusy(true);
+    setProgressLabel('송금 사전심사 중');
+    try {
+      await api.createTransfer(account.account_id, bankingPresets.normalTuitionTransfer);
+      await refreshBanking(account.account_id);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
+  async function runRiskyHousingTransfer() {
+    if (!account) return;
+    setIsBusy(true);
+    setProgressLabel('위험 송금 사전심사 중');
+    try {
+      const transfer = await api.createTransfer(account.account_id, bankingPresets.riskyHousingTransfer);
+      const gate = transfer.agent_result_json.gate;
+      if (isGateResponse(gate)) {
+        setCurrentGate(gate);
+      }
+      await refreshBanking(account.account_id);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
   function handleRun(run: WorkflowRunResponse) {
     if (run.gate) {
       setCurrentGate(run.gate);
@@ -130,6 +184,20 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     createCase,
     uploadInitialDocuments,
     refreshCase,
+    refreshBanking,
+    runLivingExpenseDeposit,
+    runNormalTuitionTransfer,
+    runRiskyHousingTransfer,
     api,
   };
+}
+
+function isGateResponse(value: unknown): value is GateResponse {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'gate_id' in value &&
+    'gate_type' in value &&
+    'status' in value
+  );
 }

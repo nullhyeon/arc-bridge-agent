@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { BankingPanel } from './components/BankingPanel';
 import { CaseSetupPanel } from './components/CaseSetupPanel';
 import { DocumentChecklistUpload } from './components/DocumentChecklistUpload';
 import { JourneyRail } from './components/JourneyRail';
 import { OfficerReviewPanel } from './components/OfficerReviewPanel';
 import { RightInspector } from './components/RightInspector';
-import { StatusBadge } from './components/StatusBadge';
 import { TopBar } from './components/TopBar';
 import { useDemoWorkspace } from './hooks/useDemoWorkspace';
 import './styles.css';
@@ -34,6 +34,20 @@ export default function App() {
         const account = await workspace.api.createLimitedAccount(workspace.caseDetail.case_id);
         workspace.setAccount(account);
         await workspace.refreshCase(workspace.caseDetail.case_id);
+      } else if (gate.gate_type === 'transaction_exception_review') {
+        await workspace.api.submitGateDecision(
+          workspace.caseDetail.case_id,
+          gate.gate_id,
+          {
+            decision: 'APPROVE_EXCEPTION',
+            officer_notes: 'Officer approved pending transfer for web demo.',
+          },
+          'interactive',
+        );
+        if (workspace.account) {
+          await workspace.refreshBanking(workspace.account.account_id);
+        }
+        await workspace.refreshCase(workspace.caseDetail.case_id);
       }
     } finally {
       setIsApproving(false);
@@ -61,24 +75,14 @@ export default function App() {
               isBusy={isBusy}
             />
           ) : workspace.account ? (
-            <section className="workspace-panel">
-              <p className="eyebrow">Customer View</p>
-              <h1>제한계좌 발급</h1>
-              <div className="account-summary">
-                <div>
-                  <span>Account</span>
-                  <strong>{workspace.account.account_id}</strong>
-                </div>
-                <div>
-                  <span>Status</span>
-                  <StatusBadge tone="review" label={workspace.account.status} />
-                </div>
-                <div>
-                  <span>Daily transfer limit</span>
-                  <strong>{workspace.account.daily_transfer_limit.toLocaleString()} KRW</strong>
-                </div>
-              </div>
-            </section>
+            <BankingPanel
+              account={workspace.account}
+              transactions={workspace.transactions}
+              onDeposit={workspace.runLivingExpenseDeposit}
+              onNormalTransfer={workspace.runNormalTuitionTransfer}
+              onRiskyTransfer={workspace.runRiskyHousingTransfer}
+              isBusy={isBusy}
+            />
           ) : (
             <DocumentChecklistUpload
               playbookId={workspace.playbookId}

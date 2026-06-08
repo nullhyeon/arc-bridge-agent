@@ -490,6 +490,62 @@ input:focus-visible {
   color: var(--jb-navy);
 }
 
+.account-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.account-strip > div {
+  display: grid;
+  gap: 6px;
+  min-height: 82px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.account-strip span {
+  color: var(--jb-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.account-strip strong {
+  overflow-wrap: anywhere;
+  color: var(--jb-navy);
+}
+
+.preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.transaction-table {
+  display: grid;
+  gap: 8px;
+}
+
+.transaction-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 150px 130px;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--jb-border);
+  padding: 10px 0;
+}
+
+.transaction-row span,
+.transaction-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 900px) {
   .top-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -536,8 +592,13 @@ input:focus-visible {
 
   .form-grid--two,
   .document-slot-list,
-  .account-summary {
+  .account-summary,
+  .account-strip {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transaction-row {
+    grid-template-columns: minmax(0, 1fr) 130px;
   }
 }
 
@@ -568,5 +629,15 @@ input:focus-visible {
   .primary-button,
   .secondary-button {
     width: 100%;
+  }
+
+  .transaction-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .transaction-row span,
+  .transaction-row strong {
+    white-space: normal;
   }
 }

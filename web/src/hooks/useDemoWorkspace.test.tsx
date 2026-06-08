@@ -60,4 +60,90 @@ describe('useDemoWorkspace', () => {
     expect(result.current.currentGate?.gate_type).toBe('onboarding_officer_decision');
     expect(result.current.activeStage).toBe('onboarding_review');
   });
+
+  it('runs banking presets and surfaces a risky transfer review gate', async () => {
+    const api = {
+      createCase: vi.fn(),
+      uploadDocumentBatch: vi.fn(),
+      runCase: vi.fn(),
+      getCase: vi.fn(),
+      listGates: vi.fn(),
+      listAuditEvents: vi.fn(),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn().mockResolvedValue({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 10_000_000,
+        currency: 'KRW',
+        daily_transfer_limit: 5_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      }),
+      createDeposit: vi.fn().mockResolvedValue({
+        transaction_id: 'tx-deposit',
+        status: 'SUCCESS',
+        agent_review_status: 'NORMAL',
+        agent_result_json: {},
+        created_at: '2026-06-08T00:00:00Z',
+      }),
+      createTransfer: vi.fn()
+        .mockResolvedValueOnce({
+          transaction_id: 'tx-normal',
+          status: 'SUCCESS',
+          agent_review_status: 'NORMAL',
+          agent_result_json: {},
+          created_at: '2026-06-08T00:00:00Z',
+        })
+        .mockResolvedValueOnce({
+          transaction_id: 'tx-risky',
+          status: 'PENDING_REVIEW',
+          agent_review_status: 'REVIEW_REQUIRED',
+          agent_result_json: {
+            gate: {
+              gate_id: 'gate-risky',
+              case_id: 'case-1',
+              gate_type: 'transaction_exception_review',
+              status: 'PENDING',
+              source_node: 'wait_for_exception_decision',
+              resume_node: 'apply_exception_decision',
+              summary: 'Risky transfer',
+              created_at: '2026-06-08T00:00:01Z',
+            },
+          },
+          created_at: '2026-06-08T00:00:01Z',
+        }),
+      listTransactions: vi.fn().mockResolvedValue([]),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
+
+    act(() => {
+      result.current.setAccount({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 0,
+        currency: 'KRW',
+        daily_transfer_limit: 5_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      });
+    });
+
+    await act(async () => {
+      await result.current.runLivingExpenseDeposit();
+      await result.current.runNormalTuitionTransfer();
+      await result.current.runRiskyHousingTransfer();
+    });
+
+    expect(api.createDeposit).toHaveBeenCalledWith('account-1', expect.objectContaining({ purpose_id: 'living_expense' }));
+    expect(api.createTransfer).toHaveBeenNthCalledWith(1, 'account-1', expect.objectContaining({ purpose_id: 'tuition' }));
+    expect(api.createTransfer).toHaveBeenNthCalledWith(2, 'account-1', expect.objectContaining({ purpose_id: 'housing_deposit' }));
+    expect(result.current.currentGate?.gate_type).toBe('transaction_exception_review');
+    expect(result.current.activeStage).toBe('transfer_review');
+  });
 });
