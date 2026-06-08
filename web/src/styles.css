@@ -546,6 +546,31 @@ input:focus-visible {
   white-space: nowrap;
 }
 
+.arc-upload-box {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(180px, auto);
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-blue-soft);
+  padding: 18px;
+}
+
+.arc-upload-box strong {
+  color: var(--jb-navy);
+}
+
+.arc-upload-box p {
+  margin: 4px 0 0;
+  color: var(--jb-text-muted);
+}
+
+.arc-upload-box input {
+  max-width: 100%;
+}
+
 @media (max-width: 900px) {
   .top-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -600,6 +625,14 @@ input:focus-visible {
   .transaction-row {
     grid-template-columns: minmax(0, 1fr) 130px;
   }
+
+  .arc-upload-box {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .arc-upload-box input {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 520px) {
@@ -639,5 +672,9 @@ input:focus-visible {
   .transaction-row span,
   .transaction-row strong {
     white-space: normal;
+  }
+
+  .arc-upload-box {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -146,4 +146,69 @@ describe('useDemoWorkspace', () => {
     expect(result.current.currentGate?.gate_type).toBe('transaction_exception_review');
     expect(result.current.activeStage).toBe('transfer_review');
   });
+
+  it('uploads ARC and surfaces the conversion review gate', async () => {
+    const conversionGate = {
+      gate_id: 'gate-arc',
+      case_id: 'case-1',
+      gate_type: 'arc_conversion_decision',
+      status: 'PENDING',
+      source_node: 'wait_for_conversion_decision',
+      resume_node: 'apply_conversion_decision',
+      summary: 'ARC matched onboarding profile.',
+      created_at: '2026-06-08T00:00:02Z',
+    };
+    const api = {
+      createCase: vi.fn().mockResolvedValue({
+        case_id: 'case-1',
+        playbook_id: 'student',
+        run_status: 'paused',
+        onboarding_status: 'OFFICER_APPROVED',
+      }),
+      uploadDocumentBatch: vi.fn().mockResolvedValue({ case_id: 'case-1', documents: [] }),
+      runCase: vi.fn().mockResolvedValue({
+        case_id: 'case-1',
+        playbook_id: 'student',
+        run_status: 'waiting_human',
+        onboarding_status: 'CONVERSION_REVIEW_PENDING',
+        gate: conversionGate,
+      }),
+      getCase: vi.fn().mockResolvedValue({
+        case_id: 'case-1',
+        playbook_id: 'student',
+        run_status: 'paused',
+        onboarding_status: 'OFFICER_APPROVED',
+        next_node: 'receive_arc_document',
+        state: {},
+      }),
+      listGates: vi.fn().mockResolvedValue([]),
+      listAuditEvents: vi.fn().mockResolvedValue([]),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn(),
+      createDeposit: vi.fn(),
+      createTransfer: vi.fn(),
+      listTransactions: vi.fn().mockResolvedValue([]),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
+
+    await act(async () => {
+      await result.current.createCase();
+    });
+
+    await act(async () => {
+      await result.current.uploadArcDocument({
+        documentType: 'arc',
+        file: new File(['arc'], 'arc.pdf', { type: 'application/pdf' }),
+      });
+    });
+
+    expect(api.uploadDocumentBatch).toHaveBeenCalledWith('case-1', [
+      expect.objectContaining({ documentType: 'arc' }),
+    ]);
+    expect(api.runCase).toHaveBeenCalledWith('case-1');
+    expect(result.current.currentGate?.gate_type).toBe('arc_conversion_decision');
+    expect(result.current.activeStage).toBe('conversion_review');
+  });
 });

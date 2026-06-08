@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArcConversionPanel } from './components/ArcConversionPanel';
 import { BankingPanel } from './components/BankingPanel';
 import { CaseSetupPanel } from './components/CaseSetupPanel';
 import { DocumentChecklistUpload } from './components/DocumentChecklistUpload';
@@ -48,6 +49,17 @@ export default function App() {
           await workspace.refreshBanking(workspace.account.account_id);
         }
         await workspace.refreshCase(workspace.caseDetail.case_id);
+      } else if (gate.gate_type === 'arc_conversion_decision') {
+        await workspace.api.submitGateDecision(
+          workspace.caseDetail.case_id,
+          gate.gate_id,
+          {
+            decision: 'APPROVED_CONVERSION',
+            decision_reason: 'ARC information matched onboarding history.',
+          },
+          'auto',
+        );
+        await workspace.refreshCase(workspace.caseDetail.case_id);
       }
     } finally {
       setIsApproving(false);
@@ -73,6 +85,12 @@ export default function App() {
               applicant={workspace.applicant}
               onCreate={workspace.createCase}
               isBusy={isBusy}
+            />
+          ) : workspace.caseDetail.next_node === 'receive_arc_document' ? (
+            <ArcConversionPanel
+              onUpload={workspace.uploadArcDocument}
+              isBusy={isBusy}
+              progressLabel={workspace.progressLabel}
             />
           ) : workspace.account ? (
             <BankingPanel

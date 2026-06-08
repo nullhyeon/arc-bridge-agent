@@ -91,6 +91,22 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     }
   }
 
+  async function uploadArcDocument(input: DocumentUploadInput) {
+    if (!caseDetail) return;
+    setIsBusy(true);
+    setProgressLabel('ARC 파싱 중');
+    try {
+      await api.uploadDocumentBatch(caseDetail.case_id, [input]);
+      setProgressLabel('전환 심사 Agent 실행 중');
+      const run = await api.runCase(caseDetail.case_id);
+      await refreshCase(caseDetail.case_id);
+      handleRun(run);
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
   async function refreshCase(caseId = caseDetail?.case_id) {
     if (!caseId) return;
     const [detail, nextGates, events] = await Promise.all([
@@ -183,6 +199,7 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     accountStatus,
     createCase,
     uploadInitialDocuments,
+    uploadArcDocument,
     refreshCase,
     refreshBanking,
     runLivingExpenseDeposit,
