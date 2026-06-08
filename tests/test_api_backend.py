@@ -173,6 +173,28 @@ def deposit(client: TestClient, account_id: str, amount: int):
     return response.json()
 
 
+def upload_student_required_documents(client: TestClient, case_id: str):
+    for document_type in (
+        DocumentType.PASSPORT,
+        DocumentType.VISA,
+        DocumentType.ADMISSION_LETTER,
+        DocumentType.TUITION_INVOICE,
+        DocumentType.RESIDENCE_PROOF,
+    ):
+        response = client.post(
+            f"/cases/{case_id}/document-files",
+            data={"document_type": document_type.value},
+            files={
+                "file": (
+                    f"{document_type.value}.pdf",
+                    b"document text\n",
+                    "application/pdf",
+                )
+            },
+        )
+        assert response.status_code == 201
+
+
 def test_case_creation_persists_case_and_initial_snapshot(tmp_path: Path):
     client = client_for(tmp_path)
 
@@ -675,6 +697,125 @@ def test_api_workflow_stops_at_each_human_gate_and_completes(tmp_path: Path):
     snapshots = client.get(f"/cases/{case_id}/snapshots").json()
     assert len(snapshots) >= 3
     assert CaseState.model_validate(snapshots[-1]["state"]).onboarding_status == OnboardingStatus.COMPLETED
+
+
+def test_interactive_onboarding_decision_pauses_before_synthetic_transaction(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    case_id = case["case_id"]
+    upload_student_required_documents(client, case_id)
+
+    run = client.post(f"/cases/{case_id}/run").json()
+    assert run["run_status"] == "waiting_human"
+    assert run["gate"]["gate_type"] == "onboarding_officer_decision"
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{run['gate']['gate_id']}/decisions?mode=interactive",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Officer approved onboarding for web demo.",
+            "reviewed_findings": [],
+        },
+    )
+
+    assert decision.status_code == 200
+    body = decision.json()
+    assert body["run_status"] == "paused"
+    assert body["next_node"] == "create_settlement_plan"
+
+    gates = client.get(f"/cases/{case_id}/gates").json()
+    assert [gate["gate_type"] for gate in gates].count("transaction_exception_review") == 0
+
+    detail = client.get(f"/cases/{case_id}").json()
+    state = CaseState.model_validate(detail["state"])
+    assert state.limited_account is not None
+    assert state.transaction_events == []
+
+
+def test_interactive_exception_decision_pauses_before_arc_and_resolves_pending_transfer(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    case_id = case["case_id"]
+    account = create_limited_account(client, case_id)
+    deposit(client, account["account_id"], 10_000_000)
+
+    transfer = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Kim Minho",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    ).json()
+    assert transfer["status"] == "PENDING_REVIEW"
+    gate_id = transfer["agent_result_json"]["gate"]["gate_id"]
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision": ExceptionDecision.APPROVE_EXCEPTION.value,
+            "officer_notes": "Officer approved pending transfer for web demo.",
+        },
+    )
+
+    assert decision.status_code == 200
+    body = decision.json()
+    assert body["run_status"] == "paused"
+    assert body["next_node"] == "receive_arc_document"
+
+    transactions = client.get(f"/banking/accounts/{account['account_id']}/transactions").json()
+    pending = next(item for item in transactions if item["transaction_id"] == transfer["transaction_id"])
+    assert pending["status"] == "SUCCESS"
+    assert pending["agent_review_status"] == "APPROVED_BY_OFFICER"
+
+
+def test_arc_upload_is_used_for_conversion_gate_in_interactive_flow(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "student")
+    case_id = case["case_id"]
+    account = create_limited_account(client, case_id)
+    deposit(client, account["account_id"], 10_000_000)
+    transfer = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Kim Minho",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    ).json()
+    gate_id = transfer["agent_result_json"]["gate"]["gate_id"]
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision": ExceptionDecision.APPROVE_EXCEPTION.value,
+            "officer_notes": "Officer approved pending transfer for web demo.",
+        },
+    ).json()
+    assert decision["next_node"] == "receive_arc_document"
+
+    upload = client.post(
+        f"/cases/{case_id}/document-files",
+        data={"document_type": DocumentType.ARC.value},
+        files={"file": ("arc.pdf", b"arc card text\n", "application/pdf")},
+    )
+    assert upload.status_code == 201
+    uploaded_arc_id = upload.json()["document_id"]
+
+    run = client.post(f"/cases/{case_id}/run").json()
+    assert run["run_status"] == "waiting_human"
+    assert run["gate"]["gate_type"] == "arc_conversion_decision"
+
+    detail = client.get(f"/cases/{case_id}").json()
+    state = CaseState.model_validate(detail["state"])
+    assert state.arc_document is not None
+    assert state.arc_document.document_id == uploaded_arc_id
+    assert state.arc_document.document_type == DocumentType.ARC
 
 
 def test_banking_limited_account_creation_persists_account_and_links_case(tmp_path: Path):

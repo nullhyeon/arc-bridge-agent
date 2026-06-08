@@ -17,7 +17,15 @@ from arc_bridge_agent.workflow.routes import route_for_conversion_decision
 
 def receive_arc_document(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
-    state.arc_document = ParsedDocument(
+    uploaded_arc = next(
+        (
+            document
+            for document in reversed(state.documents)
+            if document.document_type == DocumentType.ARC
+        ),
+        None,
+    )
+    state.arc_document = uploaded_arc or ParsedDocument(
         document_id="arc-1",
         document_type=DocumentType.ARC,
         fields=[],
@@ -96,4 +104,3 @@ def complete_case(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload={"status": state.onboarding_status.value},
     )
     return save(payload, state)
-

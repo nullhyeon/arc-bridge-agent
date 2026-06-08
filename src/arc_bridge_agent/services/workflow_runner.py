@@ -140,6 +140,7 @@ class WorkflowRunner:
         banking_fixture_id: str | None = None,
         decision_payload_key: str | None = None,
         decision_payload: dict[str, Any] | None = None,
+        stop_before_nodes: set[str] | None = None,
     ) -> WorkflowRunResult:
         state = self.repository.get_case_state(case_id)
         payload = self._runtime_payload(
@@ -150,9 +151,16 @@ class WorkflowRunner:
         if decision_payload_key and decision_payload is not None:
             payload[decision_payload_key] = decision_payload
 
+        stop_before_nodes = stop_before_nodes or set()
         node = start_node
         try:
             while node is not None:
+                if node in stop_before_nodes:
+                    return self._pause_before_node(
+                        node=node,
+                        payload=payload,
+                        playbook_id=playbook_id,
+                    )
                 if self._should_stop_for_gate(node, payload):
                     return self._stop_for_gate(node=node, payload=payload, playbook_id=playbook_id)
 
@@ -196,6 +204,30 @@ class WorkflowRunner:
             run_status="completed",
             current_node=None,
             next_node=None,
+        )
+
+    def _pause_before_node(
+        self,
+        *,
+        node: str,
+        payload: dict[str, Any],
+        playbook_id: str,
+    ) -> WorkflowRunResult:
+        state = case(payload)
+        self.repository.update_case_progress(
+            state=state,
+            playbook_id=playbook_id,
+            run_status="paused",
+            current_node=None,
+            next_node=node,
+            payload_json=self._payload_json(payload),
+        )
+        return self._result(
+            state=state,
+            playbook_id=playbook_id,
+            run_status="paused",
+            current_node=None,
+            next_node=node,
         )
 
     def _runtime_payload(

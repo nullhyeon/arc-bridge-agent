@@ -321,7 +321,16 @@ class AgentService:
         )
         return result.model_dump()
 
-    def resolve_gate(self, *, case_id: str, gate_id: str, decision_payload: dict[str, Any]) -> dict[str, Any]:
+    def resolve_gate(
+        self,
+        *,
+        case_id: str,
+        gate_id: str,
+        decision_payload: dict[str, Any],
+        mode: str = "auto",
+    ) -> dict[str, Any]:
+        if mode not in {"auto", "interactive"}:
+            raise ValueError("unsupported_decision_mode")
         gate = self.repository.get_gate(gate_id)
         if gate.case_id != case_id:
             raise KeyError(gate_id)
@@ -343,6 +352,7 @@ class AgentService:
             start_node=resolved_gate.resume_node,
             decision_payload_key=payload_key,
             decision_payload=normalized_decision,
+            stop_before_nodes=self._interactive_stop_before_nodes(gate.gate_type, mode),
         )
         self._resolve_banking_transaction_for_gate(
             gate_type=gate.gate_type,
@@ -553,6 +563,15 @@ class AgentService:
             return decision.model_dump(mode="json"), "pending_conversion_decision"
 
         raise ValueError(f"Unsupported gate type: {gate_type}")
+
+    def _interactive_stop_before_nodes(self, gate_type: str, mode: str) -> set[str]:
+        if mode != "interactive":
+            return set()
+        if gate_type == "onboarding_officer_decision":
+            return {"create_settlement_plan"}
+        if gate_type == "transaction_exception_review":
+            return {"receive_arc_document"}
+        return set()
 
     def _resolve_banking_transaction_for_gate(
         self,

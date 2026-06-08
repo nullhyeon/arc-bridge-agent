@@ -25,6 +25,7 @@ def submit_gate_decision(
     case_id: str,
     gate_id: str,
     decision_payload: dict[str, Any] = Body(...),
+    mode: str = "auto",
     service: AgentService = Depends(get_agent_service),
 ):
     return handle_service_call(
@@ -32,5 +33,6 @@ def submit_gate_decision(
             case_id=case_id,
             gate_id=gate_id,
             decision_payload=decision_payload,
+            mode=mode,
         )
     )
