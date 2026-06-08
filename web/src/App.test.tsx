@@ -7,6 +7,7 @@ describe('App', () => {
     render(<App />);
 
     expect(screen.getByText('전북은행 Agent Runtime')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Arc Bridge Agent' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '고객정보' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Case journey')).toBeInTheDocument();
   });
 });
