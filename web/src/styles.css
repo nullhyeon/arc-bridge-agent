@@ -25,7 +25,6 @@
 
 body {
   margin: 0;
-  min-width: 1180px;
   background: var(--jb-surface-muted);
   color: var(--jb-text);
 }
@@ -489,4 +488,85 @@ input:focus-visible {
 .account-summary strong {
   overflow-wrap: anywhere;
   color: var(--jb-navy);
+}
+
+@media (max-width: 900px) {
+  .top-bar {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    gap: 14px;
+    padding: 16px 20px;
+  }
+
+  .brand-lockup {
+    min-width: 0;
+  }
+
+  .playbook-selector,
+  .top-status {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .playbook-selector {
+    width: 100%;
+  }
+
+  .playbook-selector select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .journey-rail {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main-workspace,
+  .right-inspector {
+    padding: 16px;
+  }
+
+  .right-inspector {
+    grid-template-rows: none;
+  }
+
+  .form-grid--two,
+  .document-slot-list,
+  .account-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .top-bar {
+    padding: 14px 16px;
+  }
+
+  .workspace-panel {
+    min-height: 520px;
+    padding: 20px;
+  }
+
+  .workspace-panel h1 {
+    font-size: 22px;
+  }
+
+  .journey-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel-footer,
+  .review-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .primary-button,
+  .secondary-button {
+    width: 100%;
+  }
 }
