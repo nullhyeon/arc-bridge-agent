@@ -5,14 +5,12 @@ import { CaseSetupPanel } from './components/CaseSetupPanel';
 import { DocumentChecklistUpload } from './components/DocumentChecklistUpload';
 import { JourneyRail } from './components/JourneyRail';
 import { OfficerReviewPanel } from './components/OfficerReviewPanel';
-import { RightInspector } from './components/RightInspector';
 import { TopBar } from './components/TopBar';
 import { useDemoWorkspace } from './hooks/useDemoWorkspace';
 import './styles.css';
 
 export default function App() {
   const workspace = useDemoWorkspace();
-  const [selectedTimelineId, setSelectedTimelineId] = useState<string>();
   const [isApproving, setIsApproving] = useState(false);
   const isBusy = workspace.isBusy || isApproving;
 
@@ -111,11 +109,6 @@ export default function App() {
             />
           )}
         </section>
-        <RightInspector
-          timeline={workspace.timeline}
-          selectedId={selectedTimelineId}
-          onSelect={setSelectedTimelineId}
-        />
       </div>
     </main>
   );

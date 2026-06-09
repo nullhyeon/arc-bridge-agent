@@ -188,13 +188,13 @@ input:focus-visible {
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr);
   min-height: calc(100vh - 121px);
 }
 
 .main-workspace {
   min-width: 0;
-  padding: 24px;
+  padding: 24px 32px;
 }
 
 .workspace-panel,

@@ -3726,6 +3726,297 @@ git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
 git commit -m "feat: redesign banking transfer flow"
 ```
 
+---
+
+### Task 16: Remove Global Runtime Inspector and Redesign Officer Review Console
+
+**Purpose:**
+
+The current app always shows the right-side `Agent Timeline / Evidence` inspector. This is useful for development observability, but it weakens the demo because customer-facing screens should feel like a real JB Bank app, not an agent debugger. Remove the always-visible runtime inspector and absorb the useful evidence into the Officer View as a professional review console.
+
+Use the approved design:
+
+```text
+가로 Stepper형 Agent 판단 체인
+-> 2컬럼 담당자 심사 콘솔
+
+Desktop:
+[Officer Review Header]
+[문서·거래 확인 -> Rule Engine -> Policy RAG -> LLM Evidence -> Human Gate]
+
+[Decision Lane] [Evidence Stack]
+
+Mobile:
+same content collapsed into a single-column review report
+```
+
+**Files:**
+
+- Modify: `web/src/App.tsx`
+- Modify or remove: `web/src/components/RightInspector.tsx`
+- Modify or remove: `web/src/components/RightInspector.test.tsx`
+- Modify: `web/src/components/OfficerReviewPanel.tsx`
+- Modify: `web/src/components/OfficerReviewPanel.test.tsx`
+- Modify: `web/src/domain/reviewPackets.ts`
+- Modify or add: `web/src/domain/reviewPackets.test.ts`
+- Modify: `web/src/styles.css`
+- Optional cleanup: `web/src/domain/timeline.ts` and related tests only if no longer used by the UI
+
+- [ ] **Step 1: Remove the global right inspector from the app layout**
+
+Modify `web/src/App.tsx`.
+
+Remove the always-visible `RightInspector` from the main app layout:
+
+```tsx
+<RightInspector
+  timeline={workspace.timeline}
+  selectedId={selectedTimelineId}
+  onSelect={setSelectedTimelineId}
+/>
+```
+
+Layout requirements:
+
+- Customer View should use the freed horizontal space.
+- Document upload, onboarding progress, banking account detail, transfer slide-over, ARC upload, and completion screens should no longer show a persistent right-side runtime/debug panel.
+- Do not show `Agent Timeline`, `Evidence`, or `Raw Event` as global UI labels.
+- If timeline data is still useful internally, keep it in hooks/domain code for now. Do not delete backend or API behavior just because the panel is removed.
+
+- [ ] **Step 2: Adjust the main workspace layout**
+
+Modify `web/src/styles.css`.
+
+Update the main layout so it no longer reserves a permanent right column.
+
+Design requirements:
+
+- Main content should feel wider and more like a hosted JB Bank workspace.
+- Avoid leaving empty right gutter space after removing the inspector.
+- Existing top navigation and journey stepper must remain aligned.
+- Banking slide-over should still open cleanly on top of the wider workspace.
+- Desktop and mobile must not overflow horizontally.
+
+Suggested CSS targets:
+
+```css
+.app-layout
+.workspace-grid
+.workspace-main
+.right-inspector
+```
+
+If `.right-inspector` styles remain temporarily, they should not affect layout when the component is not rendered.
+
+- [ ] **Step 3: Add review chain data to review packet domain**
+
+Modify `web/src/domain/reviewPackets.ts`.
+
+Extend the typed demo packet model with chain step data:
+
+```ts
+export interface ReviewPacketChainStep {
+  label: string;
+  status: 'pass' | 'risk' | 'matched' | 'summary' | 'pending' | 'review';
+  description: string;
+}
+
+export interface DemoReviewPacket {
+  title: string;
+  badge: string;
+  summary: string;
+  chainSteps: ReviewPacketChainStep[];
+  decisionReasons: string[];
+  riskSignals: string[];
+  facts: ReviewPacketFact[];
+  findings: ReviewPacketFinding[];
+  policyRefs: ReviewPacketPolicyRef[];
+  agentExplanation: string;
+}
+```
+
+Add or adapt supporting types as needed. Keep the model type-safe and avoid `as any`.
+
+Each gate type should include five chain steps:
+
+```text
+문서·거래 확인
+Rule Engine
+Policy RAG
+LLM Evidence
+Human Gate
+```
+
+Example statuses:
+
+- `onboarding_officer_decision`: `pass -> review -> matched -> summary -> pending`
+- `transaction_exception_review`: `pass -> risk -> matched -> summary -> pending`
+- `arc_conversion_decision`: `pass -> review -> matched -> summary -> pending`
+
+Data requirements:
+
+- `decisionReasons` should explain why the officer must act.
+- `riskSignals` should contain compact technical risk labels where relevant, such as `LIMIT_EXCEEDED`, `PAYEE_MISMATCH`, `MISSING_REQUIRED_EVIDENCE`.
+- `facts` should show parsed or entered values such as amount, payee, expected payee, document match, ARC identity match, account status.
+- `policyRefs` should remain policy evidence candidates, not final policy decisions.
+- Wording must preserve the boundary: Rule and RAG provide evidence; LLM explains; Human Gate decides.
+
+- [ ] **Step 4: Redesign OfficerReviewPanel as a 2-column review console**
+
+Modify `web/src/components/OfficerReviewPanel.tsx`.
+
+Render this hierarchy:
+
+```text
+Officer View Header
+- packet title
+- status badge
+- gate type
+
+Agent 판단 체인 Stepper
+- 문서·거래 확인
+- Rule Engine
+- Policy RAG
+- LLM Evidence
+- Human Gate
+
+Review Console Body
+- left: Decision Lane
+- right: Evidence Stack
+```
+
+Decision Lane:
+
+```text
+판단 요약
+담당자 검토 사유
+핵심 위험 신호
+담당자 액션
+```
+
+Evidence Stack:
+
+```text
+확인된 사실
+문서/거래 비교 결과
+RAG 정책 근거
+Agent Explanation
+```
+
+Copy requirements:
+
+- Use Korean for business-facing UI labels.
+- Keep technical labels in English where useful: `Rule Engine`, `Policy RAG`, `LLM Evidence`, `Human Gate`.
+- Remove developer/debug labels from the officer screen: `Agent Timeline`, `Raw Event`, raw JSON.
+- Do not say that LLM, RAG, or Rule Engine approved or rejected the customer.
+- Use terms such as `정책 근거 후보`, `검토 사유`, `담당자 결정 대기`, `사전심사 결과`, `확인된 사실`.
+
+- [ ] **Step 5: Add badge-connected chain stepper styles**
+
+Modify `web/src/styles.css`.
+
+Use the approved **배지 연결형** Stepper.
+
+Suggested classes:
+
+```css
+.review-chain
+.review-chain-step
+.review-chain-step--pass
+.review-chain-step--risk
+.review-chain-step--matched
+.review-chain-step--summary
+.review-chain-step--pending
+.review-chain-connector
+.review-console-grid
+.review-decision-lane
+.review-evidence-stack
+.review-reason-list
+.review-risk-pills
+.review-fact-list
+```
+
+Design requirements:
+
+- Tone: JB Bank internal review console, not a flashy AI dashboard.
+- Keep the existing JB Bank blue/navy/white theme.
+- Use amber/red only for review/risk states.
+- Keep border radius 8px or smaller.
+- Make the left Decision Lane visually stronger than ordinary content, because it owns the decision context.
+- Make the right Evidence Stack dense and scannable.
+- Avoid nested decorative cards.
+- Ensure Korean text does not overflow in badges, buttons, or narrow columns.
+- On mobile or narrow desktop, collapse the 2-column console into one column.
+
+- [ ] **Step 6: Remove or repurpose RightInspector tests**
+
+Modify tests to reflect the new product surface.
+
+If `RightInspector` is removed:
+
+- Delete or stop importing `RightInspector.test.tsx`.
+- Remove `RightInspector` exports/imports.
+- Keep `timeline.ts` tests only if the domain data is still used elsewhere.
+
+If `RightInspector` is kept as unused/dev-only code:
+
+- It must not render in the default app surface.
+- Tests should not imply that `Agent Timeline`, `Evidence`, or `Raw Event` are default demo UI.
+
+- [ ] **Step 7: Add Officer Review Console tests**
+
+Update or add focused tests.
+
+Test requirements:
+
+- Default app screen no longer renders global `Agent Timeline`.
+- Default app screen no longer renders `Raw Event`.
+- Officer View renders the five chain steps:
+  - `문서·거래 확인`
+  - `Rule Engine`
+  - `Policy RAG`
+  - `LLM Evidence`
+  - `Human Gate`
+- Officer View renders `판단 요약`, `담당자 검토 사유`, `핵심 위험 신호`, `확인된 사실`, `RAG 정책 근거`, `Agent Explanation`.
+- Risky transfer gate renders the risk labels aligned with the current demo:
+  - `LIMIT_EXCEEDED`
+  - `PAYEE_MISMATCH`
+  - `MISSING_REQUIRED_EVIDENCE`
+- Customer transfer form still does not expose internal agent/risk language.
+
+- [ ] **Step 8: Verification**
+
+Run:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+Then verify `http://127.0.0.1:5173`:
+
+```text
+항상 보이는 우측 Agent Timeline / Evidence 패널이 없다.
+고객 화면은 더 넓은 은행앱형 workspace로 보인다.
+문서 업로드/파싱 progress는 기존처럼 보인다.
+입금/송금 화면은 계좌 상세 + 거래내역 feed 중심으로 보인다.
+위험 보증금 송금 후 담당자 화면으로 전환된다.
+담당자 화면 상단에 배지 연결형 심사 체인이 보인다.
+담당자 화면은 2컬럼 심사 콘솔처럼 보인다.
+왼쪽 Decision Lane에서 검토 사유와 액션이 명확하다.
+오른쪽 Evidence Stack에서 확인된 사실, 정책 근거, Agent Explanation이 보인다.
+Raw Event JSON은 보이지 않는다.
+desktop/mobile에서 overflow와 console error가 없다.
+```
+
+- [ ] **Step 9: Commit**
+
+```powershell
+git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: redesign officer review console"
+```
+
 ## Self-Review Checklist
 
 - Every design requirement in `docs/jb-bank-agent-web-ui-design.md` maps to a task in this plan.

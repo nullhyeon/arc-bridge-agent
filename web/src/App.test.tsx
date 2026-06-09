@@ -10,4 +10,11 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: '고객정보' })).toBeInTheDocument();
     expect(screen.getByLabelText('Case journey')).toBeInTheDocument();
   });
+
+  it('does not render the global runtime inspector on the default app surface', () => {
+    render(<App />);
+
+    expect(screen.queryByRole('heading', { name: 'Agent Timeline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Raw Event' })).not.toBeInTheDocument();
+  });
 });

@@ -10,17 +10,26 @@ const gateTypes: GateType[] = [
 ];
 
 describe('OfficerReviewPanel', () => {
-  it('renders the evidence stack sections for every officer gate', () => {
+  it('renders the review console sections for every officer gate', () => {
     for (const gateType of gateTypes) {
       const { unmount } = render(
         <OfficerReviewPanel gate={makeGate(gateType)} isBusy={false} onApprove={vi.fn()} />,
       );
 
+      expect(screen.getByText('문서·거래 확인')).toBeInTheDocument();
+      expect(screen.getByText('Rule Engine')).toBeInTheDocument();
+      expect(screen.getByText('Policy RAG')).toBeInTheDocument();
+      expect(screen.getByText('LLM Evidence')).toBeInTheDocument();
+      expect(screen.getByText('Human Gate')).toBeInTheDocument();
       expect(screen.getByText('판단 요약')).toBeInTheDocument();
-      expect(screen.getByText('주요 확인 결과')).toBeInTheDocument();
+      expect(screen.getByText('담당자 검토 사유')).toBeInTheDocument();
+      expect(screen.getByText('핵심 위험 신호')).toBeInTheDocument();
+      expect(screen.getByText('확인된 사실')).toBeInTheDocument();
+      expect(screen.getByText('문서/거래 비교 결과')).toBeInTheDocument();
       expect(screen.getByText('RAG 정책 근거')).toBeInTheDocument();
       expect(screen.getByText('Agent Explanation')).toBeInTheDocument();
-      expect(screen.getByText('Rule + Policy RAG + LLM Evidence Reasoning')).toBeInTheDocument();
+      expect(screen.getByText(gateType)).toBeInTheDocument();
+      expect(screen.queryByText('Raw Event')).not.toBeInTheDocument();
 
       unmount();
     }
@@ -39,6 +48,9 @@ describe('OfficerReviewPanel', () => {
     expect(screen.getByText('PENDING_REVIEW Transfer')).toBeInTheDocument();
     expect(screen.getAllByText(/8,000,000 KRW/).length).toBeGreaterThan(0);
     expect(screen.getByText(/송금은 실행 전 PENDING_REVIEW/)).toBeInTheDocument();
+    expect(screen.getByText('LIMIT_EXCEEDED')).toBeInTheDocument();
+    expect(screen.getByText('PAYEE_MISMATCH')).toBeInTheDocument();
+    expect(screen.getByText('MISSING_REQUIRED_EVIDENCE')).toBeInTheDocument();
   });
 });
 

@@ -16,10 +16,27 @@ describe('demo review packets', () => {
       expect(packet.title).toBeTruthy();
       expect(packet.badge).toBeTruthy();
       expect(packet.summary).toBeTruthy();
+      expect(packet.chainSteps.map((step) => step.label)).toEqual([
+        '문서·거래 확인',
+        'Rule Engine',
+        'Policy RAG',
+        'LLM Evidence',
+        'Human Gate',
+      ]);
+      expect(packet.decisionReasons.length).toBeGreaterThan(0);
+      expect(packet.facts.length).toBeGreaterThan(0);
       expect(packet.findings.length).toBeGreaterThan(0);
       expect(packet.policyRefs.length).toBeGreaterThan(0);
       expect(packet.agentExplanation).toBeTruthy();
     }
+  });
+
+  it('exposes compact risk labels for the risky transfer review packet', () => {
+    const packet = getDemoReviewPacket('transaction_exception_review');
+
+    expect(packet.riskSignals).toContain('LIMIT_EXCEEDED');
+    expect(packet.riskSignals).toContain('PAYEE_MISMATCH');
+    expect(packet.riskSignals).toContain('MISSING_REQUIRED_EVIDENCE');
   });
 
   it('keeps policy evidence separate from final officer decisions', () => {
