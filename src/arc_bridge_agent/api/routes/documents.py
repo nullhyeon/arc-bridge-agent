@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi.responses import FileResponse
 
 from arc_bridge_agent.api.dependencies import get_agent_service
 from arc_bridge_agent.api.routes._errors import handle_service_call
@@ -71,5 +74,46 @@ def list_documents(
     return handle_service_call(lambda: service.list_documents(case_id=case_id))
 
 
+@router.get("/cases/{case_id}/documents/{document_id}/download")
+def download_document(
+    case_id: str,
+    document_id: str,
+    service: AgentService = Depends(get_agent_service),
+):
+    return handle_service_call(
+        lambda: _download_document_response(
+            case_id=case_id,
+            document_id=document_id,
+            service=service,
+        )
+    )
+
+
 def _raise_value_error(message: str):
     raise ValueError(message)
+
+
+def _download_document_response(
+    *,
+    case_id: str,
+    document_id: str,
+    service: AgentService,
+) -> FileResponse:
+    download = service.download_document(case_id=case_id, document_id=document_id)
+    return FileResponse(
+        download.path,
+        media_type=_media_type_for(download.path),
+        filename=download.filename,
+    )
+
+
+def _media_type_for(path: Path) -> str:
+    match path.suffix.lower():
+        case ".pdf":
+            return "application/pdf"
+        case ".png":
+            return "image/png"
+        case ".jpg" | ".jpeg":
+            return "image/jpeg"
+        case _:
+            return "application/octet-stream"

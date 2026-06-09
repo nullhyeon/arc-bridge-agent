@@ -3,8 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
 
 from arc_bridge_agent.api.app import create_app
+from arc_bridge_agent.persistence.database import create_database_engine, initialize_database
+from arc_bridge_agent.persistence.models import DocumentRecord
 from arc_bridge_agent.sample_cases import sample_applicant, sample_documents
 from arc_bridge_agent.schemas import (
     CaseState,
@@ -19,6 +22,7 @@ from arc_bridge_agent.schemas import (
     RecoveryActionDraft,
     SupplementRequestDraft,
 )
+from arc_bridge_agent.services.file_storage import LocalFileStorage
 
 
 class FakeReasoningClient:
@@ -271,32 +275,188 @@ def test_document_file_upload_saves_file_parses_document_and_lists_documents(tmp
     assert body["case_id"] == case["case_id"]
     assert body["document_type"] == DocumentType.VISA.value
     assert body["source_type"] == "uploaded_file"
+    assert body["filename"] == "customer-name.pdf"
     assert body["file_hash"]
-    assert body["file_path"].endswith("/original.pdf")
+    assert "file_path" not in body
     assert body["parsed_document"]["document_id"] == body["document_id"]
     assert body["parsed_document"]["document_type"] == DocumentType.VISA.value
-
-    stored_file = Path(body["file_path"])
-    assert stored_file.exists()
-    assert stored_file.name == "original.pdf"
-    assert "customer-name" not in str(stored_file)
 
     documents = client.get(f"/cases/{case['case_id']}/documents").json()
     assert [doc["source_type"] for doc in documents] == ["structured_json", "uploaded_file"]
     uploaded = documents[1]
+    assert uploaded["filename"] == "customer-name.pdf"
     assert uploaded["file_hash"] == body["file_hash"]
-    assert uploaded["file_path"] == body["file_path"]
+    assert "file_path" not in uploaded
     assert uploaded["parsed_document"]["document_id"] == body["document_id"]
 
     db_documents = client.app.state.repository.list_documents(case["case_id"])
     db_uploaded = next(doc for doc in db_documents if doc.source_type == "uploaded_file")
+    assert db_uploaded.original_filename == "customer-name.pdf"
     assert db_uploaded.file_hash == body["file_hash"]
-    assert db_uploaded.file_path == body["file_path"]
+    assert db_uploaded.file_path
+    stored_file = Path(db_uploaded.file_path)
+    assert stored_file.exists()
+    assert stored_file.name == "original.pdf"
+    assert "customer-name" not in str(stored_file)
     assert db_uploaded.parsed_document_json["document_id"] == body["document_id"]
 
     case_detail = client.get(f"/cases/{case['case_id']}").json()
     restored = CaseState.model_validate(case_detail["state"])
     assert body["document_id"] in {document.document_id for document in restored.documents}
+
+
+def test_uploaded_document_can_be_downloaded_by_case_and_document_id(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    original_bytes = b"%PDF-1.4\npassport-original\n"
+    upload_response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("customer-passport.pdf", original_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 201
+    document_id = upload_response.json()["document_id"]
+
+    download_response = client.get(
+        f"/cases/{case['case_id']}/documents/{document_id}/download"
+    )
+
+    assert download_response.status_code == 200
+    assert download_response.content == original_bytes
+    assert "attachment" in download_response.headers["content-disposition"]
+    assert "customer-passport.pdf" in download_response.headers["content-disposition"]
+
+    other_case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    cross_case_response = client.get(
+        f"/cases/{other_case['case_id']}/documents/{document_id}/download"
+    )
+    assert cross_case_response.status_code == 404
+
+
+def test_document_download_returns_404_when_document_has_no_stored_file(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    document = sample_documents("student")[0]
+    structured_response = client.post(
+        f"/cases/{case['case_id']}/documents",
+        json={"document": document.model_dump(mode="json")},
+    )
+    assert structured_response.status_code == 201
+
+    download_response = client.get(
+        f"/cases/{case['case_id']}/documents/{document.document_id}/download"
+    )
+
+    assert download_response.status_code == 404
+
+
+def test_document_download_returns_404_when_stored_path_is_outside_upload_root(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    upload_response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("customer-passport.pdf", b"%PDF-1.4\noutside\n", "application/pdf")},
+    )
+    assert upload_response.status_code == 201
+    document_id = upload_response.json()["document_id"]
+    outside_path = tmp_path / "outside-root.pdf"
+    outside_path.write_bytes(b"%PDF-1.4\noutside-root\n")
+    with client.app.state.repository.session_factory() as session:
+        record = session.get(DocumentRecord, document_id)
+        assert record is not None
+        record.file_path = outside_path.as_posix()
+        session.commit()
+
+    download_response = client.get(
+        f"/cases/{case['case_id']}/documents/{document_id}/download"
+    )
+
+    assert download_response.status_code == 404
+
+
+def test_document_download_returns_404_when_stored_file_is_missing(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+    upload_response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.PASSPORT.value},
+        files={"file": ("customer-passport.pdf", b"%PDF-1.4\nmissing\n", "application/pdf")},
+    )
+    assert upload_response.status_code == 201
+    document_id = upload_response.json()["document_id"]
+    record = next(
+        document
+        for document in client.app.state.repository.list_documents(case["case_id"])
+        if document.document_id == document_id
+    )
+    assert record.file_path
+    Path(record.file_path).unlink()
+
+    download_response = client.get(
+        f"/cases/{case['case_id']}/documents/{document_id}/download"
+    )
+
+    assert download_response.status_code == 404
+
+
+def test_upload_filename_is_sanitized_and_falls_back_when_empty(tmp_path: Path):
+    storage = LocalFileStorage(root=tmp_path / "storage" / "uploads")
+
+    sanitized = storage.save_upload(
+        case_id="case-1",
+        document_id="doc-passport",
+        filename="C:\\fakepath\\\r\ncustomer-passport.pdf",
+        content=b"%PDF-1.4\nsafe-name\n",
+    )
+    fallback_candidate = storage.save_upload(
+        case_id="case-1",
+        document_id="doc-visa",
+        filename=" .pdf",
+        content=b"%PDF-1.4\nfallback-name\n",
+    )
+    long_candidate = storage.save_upload(
+        case_id="case-1",
+        document_id="doc-long",
+        filename=f"{'x' * 180}.pdf",
+        content=b"%PDF-1.4\nlong-name\n",
+    )
+
+    assert sanitized.original_filename == "customer-passport.pdf"
+    assert fallback_candidate.original_filename is None
+    assert long_candidate.original_filename is not None
+    assert len(long_candidate.original_filename) <= 120
+    assert long_candidate.original_filename.endswith(".pdf")
 
 
 def test_batch_document_file_upload_saves_parses_and_commits_once(tmp_path: Path):
@@ -342,14 +502,11 @@ def test_batch_document_file_upload_saves_parses_and_commits_once(tmp_path: Path
         uploaded_ids.add(document["document_id"])
         assert document["case_id"] == case["case_id"]
         assert document["source_type"] == "uploaded_file"
+        assert document["filename"] == f"customer-{document['document_type']}.pdf"
         assert document["file_hash"]
-        assert document["file_path"].endswith("/original.pdf")
+        assert "file_path" not in document
         assert document["parsed_document"]["document_id"] == document["document_id"]
         assert document["parsed_document"]["document_type"] == document["document_type"]
-        stored_file = Path(document["file_path"])
-        assert stored_file.exists()
-        assert stored_file.name == "original.pdf"
-        assert "customer-" not in str(stored_file)
 
     documents = client.get(f"/cases/{case['case_id']}/documents").json()
     assert [document["source_type"] for document in documents] == [
@@ -364,7 +521,12 @@ def test_batch_document_file_upload_saves_parses_and_commits_once(tmp_path: Path
     db_uploaded = [document for document in db_documents if document.source_type == "uploaded_file"]
     assert len(db_uploaded) == 3
     for document in db_uploaded:
+        assert document.original_filename == f"customer-{document.document_type}.pdf"
         assert document.file_path
+        stored_file = Path(document.file_path)
+        assert stored_file.exists()
+        assert stored_file.name == "original.pdf"
+        assert "customer-" not in str(stored_file)
         assert document.file_hash
         assert document.parsed_document_json["document_id"] == document.document_id
 
@@ -374,6 +536,57 @@ def test_batch_document_file_upload_saves_parses_and_commits_once(tmp_path: Path
 
     snapshots_after = client.get(f"/cases/{case['case_id']}/snapshots").json()
     assert len(snapshots_after) == len(snapshots_before) + 1
+
+
+def test_upload_uses_document_type_filename_when_original_name_is_empty(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post(
+        "/cases",
+        json={
+            "playbook_id": "student",
+            "applicant": sample_applicant("student").model_dump(mode="json"),
+        },
+    ).json()
+
+    response = client.post(
+        f"/cases/{case['case_id']}/document-files",
+        data={"document_type": DocumentType.VISA.value},
+        files={"file": (" .pdf", b"Visa Type: D-2\n", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["filename"] == "visa.pdf"
+    db_documents = client.app.state.repository.list_documents(case["case_id"])
+    db_uploaded = next(doc for doc in db_documents if doc.source_type == "uploaded_file")
+    assert db_uploaded.original_filename == "visa.pdf"
+
+
+def test_initialize_database_adds_document_original_filename_column_repeatedly(tmp_path: Path):
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'legacy.sqlite3'}")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TABLE documents (
+                    document_id VARCHAR PRIMARY KEY,
+                    case_id VARCHAR NOT NULL,
+                    document_type VARCHAR NOT NULL,
+                    source_type VARCHAR NOT NULL,
+                    parsed_document_json JSON NOT NULL,
+                    file_path VARCHAR,
+                    file_hash VARCHAR,
+                    created_at DATETIME
+                )
+                """
+            )
+        )
+
+    initialize_database(engine)
+    initialize_database(engine)
+
+    columns = {column["name"] for column in inspect(engine).get_columns("documents")}
+    assert "original_filename" in columns
 
 
 def test_uploaded_documents_can_drive_workflow_run(tmp_path: Path):

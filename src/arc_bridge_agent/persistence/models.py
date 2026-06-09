@@ -77,6 +77,7 @@ class DocumentRecord(Base):
     document_type: Mapped[str] = mapped_column(String, nullable=False)
     source_type: Mapped[str] = mapped_column(String, nullable=False, default="structured_json")
     parsed_document_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    original_filename: Mapped[str | None] = mapped_column(String, nullable=True)
     file_path: Mapped[str | None] = mapped_column(String, nullable=True)
     file_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

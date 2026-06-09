@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -60,6 +61,13 @@ class UploadedDocumentPlan:
 class UploadedDocumentCommit:
     document: ParsedDocument
     stored_file: StoredFile
+    original_filename: str
+
+
+@dataclass(frozen=True)
+class DocumentDownload:
+    path: Path
+    filename: str
 
 
 class AgentService:
@@ -116,6 +124,7 @@ class AgentService:
         source_type: str = "structured_json",
         file_path: str | None = None,
         file_hash: str | None = None,
+        original_filename: str | None = None,
     ) -> dict[str, Any]:
         record = self.repository.get_case_record(case_id)
         state = self.repository.get_case_state(case_id)
@@ -130,6 +139,7 @@ class AgentService:
             source_type=source_type,
             file_path=file_path,
             file_hash=file_hash,
+            original_filename=original_filename,
         )
         self.repository.update_case_progress(
             state=state,
@@ -144,7 +154,7 @@ class AgentService:
             "document_id": document.document_id,
             "document_type": document.document_type.value,
             "source_type": source_type,
-            "file_path": file_path,
+            "filename": original_filename,
             "file_hash": file_hash,
             "parsed_document": document.model_dump(mode="json"),
         }
@@ -215,6 +225,10 @@ class AgentService:
                             document_type=plan.document_type,
                         ),
                         stored_file=stored_file,
+                        original_filename=(
+                            stored_file.original_filename
+                            or f"{plan.document_type.value}{stored_file.extension}"
+                        ),
                     )
                 )
         except (DocumentParsingError, ParserResultError):
@@ -249,6 +263,7 @@ class AgentService:
                 {
                     "document": item.document,
                     "source_type": "uploaded_file",
+                    "original_filename": item.original_filename,
                     "file_path": item.stored_file.path.as_posix(),
                     "file_hash": item.stored_file.file_hash,
                 }
@@ -270,7 +285,7 @@ class AgentService:
                     case_id=case_id,
                     document=item.document,
                     source_type="uploaded_file",
-                    file_path=item.stored_file.path.as_posix(),
+                    original_filename=item.original_filename,
                     file_hash=item.stored_file.file_hash,
                 )
                 for item in documents
@@ -287,13 +302,30 @@ class AgentService:
                     "case_id": record.case_id,
                     "document_type": record.document_type,
                     "source_type": record.source_type,
-                    "file_path": record.file_path,
+                    "filename": record.original_filename,
                     "file_hash": record.file_hash,
                     "parsed_document": record.parsed_document_json,
                     "created_at": record.created_at.isoformat(),
                 }
             )
         return documents
+
+    def download_document(self, *, case_id: str, document_id: str) -> DocumentDownload:
+        self.repository.get_case_record(case_id)
+        for record in self.repository.list_documents(case_id):
+            if record.document_id != document_id:
+                continue
+            if not record.file_path:
+                raise KeyError(document_id)
+            try:
+                path = self.file_storage.download_path(record.file_path)
+            except FileNotFoundError as exc:
+                raise KeyError(document_id) from exc
+            return DocumentDownload(
+                path=path,
+                filename=record.original_filename or f"{record.document_type}{path.suffix.lower()}",
+            )
+        raise KeyError(document_id)
 
     def run_case(self, *, case_id: str) -> dict[str, Any]:
         record = self.repository.get_case_record(case_id)
@@ -470,7 +502,7 @@ class AgentService:
         case_id: str,
         document: ParsedDocument,
         source_type: str,
-        file_path: str | None,
+        original_filename: str | None,
         file_hash: str | None,
     ) -> dict[str, Any]:
         return {
@@ -478,7 +510,7 @@ class AgentService:
             "document_id": document.document_id,
             "document_type": document.document_type.value,
             "source_type": source_type,
-            "file_path": file_path,
+            "filename": original_filename,
             "file_hash": file_hash,
             "parsed_document": document.model_dump(mode="json"),
         }

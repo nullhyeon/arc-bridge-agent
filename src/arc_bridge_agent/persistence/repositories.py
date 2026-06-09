@@ -181,6 +181,7 @@ class ArcBridgeRepository:
         source_type: str = "structured_json",
         file_path: str | None = None,
         file_hash: str | None = None,
+        original_filename: str | None = None,
     ) -> DocumentRecord:
         with self.session_factory() as session:
             existing = session.get(DocumentRecord, document.document_id)
@@ -191,6 +192,7 @@ class ArcBridgeRepository:
                     document_type=document.document_type.value,
                     source_type=source_type,
                     parsed_document_json=document.model_dump(mode="json"),
+                    original_filename=original_filename,
                     file_path=file_path,
                     file_hash=file_hash,
                 )
@@ -200,6 +202,7 @@ class ArcBridgeRepository:
                 existing.document_type = document.document_type.value
                 existing.source_type = source_type
                 existing.parsed_document_json = document.model_dump(mode="json")
+                existing.original_filename = original_filename
                 existing.file_path = file_path
                 existing.file_hash = file_hash
             session.commit()
@@ -223,6 +226,7 @@ class ArcBridgeRepository:
                 existing.document_type = document.document_type.value
                 existing.source_type = item.get("source_type", "structured_json")
                 existing.parsed_document_json = document.model_dump(mode="json")
+                existing.original_filename = item.get("original_filename")
                 existing.file_path = item.get("file_path")
                 existing.file_hash = item.get("file_hash")
                 records.append(existing)
