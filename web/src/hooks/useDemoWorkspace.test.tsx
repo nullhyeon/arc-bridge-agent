@@ -45,7 +45,7 @@ describe('useDemoWorkspace', () => {
       listTransactions: vi.fn().mockResolvedValue([]),
     };
 
-    const { result } = renderHook(() => useDemoWorkspace(api as never));
+    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
 
     await act(async () => {
       await result.current.createCase();
@@ -145,6 +145,166 @@ describe('useDemoWorkspace', () => {
     expect(api.createTransfer).toHaveBeenNthCalledWith(2, 'account-1', expect.objectContaining({ purpose_id: 'housing_deposit' }));
     expect(result.current.currentGate?.gate_type).toBe('transaction_exception_review');
     expect(result.current.activeStage).toBe('transfer_review');
+  });
+
+  it('maps transfer form values to the risky housing deposit request', async () => {
+    const riskyGate = {
+      gate_id: 'gate-risky',
+      case_id: 'case-1',
+      gate_type: 'transaction_exception_review',
+      status: 'PENDING',
+      source_node: 'wait_for_exception_decision',
+      resume_node: 'apply_exception_decision',
+      summary: 'Risky transfer',
+      created_at: '2026-06-08T00:00:01Z',
+    };
+    const api = {
+      createCase: vi.fn(),
+      uploadDocumentBatch: vi.fn(),
+      runCase: vi.fn(),
+      getCase: vi.fn(),
+      listGates: vi.fn(),
+      listAuditEvents: vi.fn(),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn().mockResolvedValue({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 15_000_000,
+        currency: 'KRW',
+        daily_transfer_limit: 3_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      }),
+      createDeposit: vi.fn(),
+      createTransfer: vi.fn().mockResolvedValue({
+        transaction_id: 'tx-risky',
+        status: 'PENDING_REVIEW',
+        agent_review_status: 'REVIEW_REQUIRED',
+        agent_result_json: { gate: riskyGate },
+        created_at: '2026-06-08T00:00:01Z',
+      }),
+      listTransactions: vi.fn().mockResolvedValue([]),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+
+    act(() => {
+      result.current.setAccount({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 15_000_000,
+        currency: 'KRW',
+        daily_transfer_limit: 3_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      });
+    });
+
+    let transfer;
+    await act(async () => {
+      transfer = await result.current.runTransferFromForm({
+        bankName: '전북은행',
+        accountNumber: '110123456789',
+        payeeName: 'Kim Minho',
+        amount: 8_000_000,
+        purposeId: 'housing_deposit',
+        senderMemo: '보증금',
+        receiverMemo: 'WEI ZHANG',
+      });
+    });
+
+    expect(api.createTransfer).toHaveBeenCalledWith('account-1', expect.objectContaining({
+      amount: 8_000_000,
+      currency: 'KRW',
+      purpose_id: 'housing_deposit',
+      payee_name: 'Kim Minho',
+      expected_payee_name: 'Park Jisoo',
+      evidence_document_types: [],
+    }));
+    expect(transfer).toEqual(expect.objectContaining({ status: 'PENDING_REVIEW' }));
+    expect(result.current.currentGate).toBeUndefined();
+
+    act(() => {
+      result.current.openTransferReview(riskyGate as never);
+    });
+
+    expect(result.current.currentGate?.gate_type).toBe('transaction_exception_review');
+  });
+
+  it('maps transfer form values to the normal tuition request', async () => {
+    const api = {
+      createCase: vi.fn(),
+      uploadDocumentBatch: vi.fn(),
+      runCase: vi.fn(),
+      getCase: vi.fn(),
+      listGates: vi.fn(),
+      listAuditEvents: vi.fn(),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn().mockResolvedValue({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 15_000_000,
+        currency: 'KRW',
+        daily_transfer_limit: 3_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      }),
+      createDeposit: vi.fn(),
+      createTransfer: vi.fn().mockResolvedValue({
+        transaction_id: 'tx-normal',
+        status: 'SUCCESS',
+        agent_review_status: 'NORMAL',
+        agent_result_json: {},
+        created_at: '2026-06-08T00:00:01Z',
+      }),
+      listTransactions: vi.fn().mockResolvedValue([]),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+
+    act(() => {
+      result.current.setAccount({
+        account_id: 'account-1',
+        case_id: 'case-1',
+        account_type: 'LIMITED',
+        status: 'ACTIVE_LIMITED',
+        balance: 15_000_000,
+        currency: 'KRW',
+        daily_transfer_limit: 3_000_000,
+        created_at: '2026-06-08T00:00:00Z',
+        updated_at: '2026-06-08T00:00:00Z',
+      });
+    });
+
+    await act(async () => {
+      await result.current.runTransferFromForm({
+        bankName: '전북은행',
+        accountNumber: '110000350000',
+        payeeName: 'Jeonbuk Global University',
+        amount: 3_500_000,
+        purposeId: 'tuition',
+        senderMemo: '등록금',
+        receiverMemo: 'WEI ZHANG',
+      });
+    });
+
+    expect(api.createTransfer).toHaveBeenCalledWith('account-1', expect.objectContaining({
+      amount: 3_500_000,
+      currency: 'KRW',
+      purpose_id: 'tuition',
+      payee_name: 'Jeonbuk Global University',
+      expected_payee_name: 'Jeonbuk Global University',
+      evidence_document_types: ['tuition_invoice', 'admission_letter'],
+    }));
+    expect(result.current.currentGate).toBeUndefined();
   });
 
   it('uploads ARC and surfaces the conversion review gate', async () => {

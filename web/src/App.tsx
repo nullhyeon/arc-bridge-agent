@@ -97,8 +97,8 @@ export default function App() {
               account={workspace.account}
               transactions={workspace.transactions}
               onDeposit={workspace.runLivingExpenseDeposit}
-              onNormalTransfer={workspace.runNormalTuitionTransfer}
-              onRiskyTransfer={workspace.runRiskyHousingTransfer}
+              onTransfer={workspace.runTransferFromForm}
+              onReviewRequired={workspace.openTransferReview}
               isBusy={isBusy}
               accountStatus={workspace.accountStatus === 'standard' ? 'standard' : 'limited'}
             />

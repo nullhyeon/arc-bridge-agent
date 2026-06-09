@@ -14,6 +14,7 @@ import { stageFromSnapshot, type JourneyStage } from '../domain/journey';
 import { playbooks } from '../domain/playbooks';
 import { bankingPresets } from '../domain/presets';
 import { buildTimeline, type TimelineItem } from '../domain/timeline';
+import { buildTransferRequest, type BankingTransferInput } from '../domain/transfers';
 
 type DemoApi = Pick<
   ArcBridgeApi,
@@ -33,7 +34,20 @@ type DemoApi = Pick<
 
 export type ViewMode = 'customer' | 'officer';
 
-export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
+export interface DemoProgressDurations {
+  parseMs: number;
+  agentMs: number;
+}
+
+const DEFAULT_PROGRESS_DURATIONS: DemoProgressDurations = {
+  parseMs: 10_000,
+  agentMs: 5_000,
+};
+
+export function useDemoWorkspace(
+  api: DemoApi = new ArcBridgeApi(),
+  progressDurations: DemoProgressDurations = DEFAULT_PROGRESS_DURATIONS,
+) {
   const [playbookId, setPlaybookId] = useState<PlaybookId>('student');
   const [caseDetail, setCaseDetail] = useState<CaseDetailResponse>();
   const [currentGate, setCurrentGate] = useState<GateResponse>();
@@ -80,9 +94,9 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     setIsBusy(true);
     setProgressLabel('Parsing documents');
     try {
-      await api.uploadDocumentBatch(caseDetail.case_id, inputs);
+      await waitAtLeast(api.uploadDocumentBatch(caseDetail.case_id, inputs), progressDurations.parseMs);
       setProgressLabel('Running agent');
-      const run = await api.runCase(caseDetail.case_id);
+      const run = await waitAtLeast(api.runCase(caseDetail.case_id), progressDurations.agentMs);
       await refreshCase(caseDetail.case_id);
       handleRun(run);
     } finally {
@@ -173,6 +187,24 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     }
   }
 
+  async function runTransferFromForm(input: BankingTransferInput) {
+    if (!account) return undefined;
+    setIsBusy(true);
+    setProgressLabel('송금 처리 중');
+    try {
+      const transfer = await api.createTransfer(account.account_id, buildTransferRequest(input));
+      await refreshBanking(account.account_id);
+      return transfer;
+    } finally {
+      setIsBusy(false);
+      setProgressLabel('Ready');
+    }
+  }
+
+  function openTransferReview(gate: GateResponse) {
+    setCurrentGate(gate);
+  }
+
   function handleRun(run: WorkflowRunResponse) {
     if (run.gate) {
       setCurrentGate(run.gate);
@@ -205,6 +237,8 @@ export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
     runLivingExpenseDeposit,
     runNormalTuitionTransfer,
     runRiskyHousingTransfer,
+    runTransferFromForm,
+    openTransferReview,
     api,
   };
 }
@@ -217,4 +251,19 @@ function isGateResponse(value: unknown): value is GateResponse {
     'gate_type' in value &&
     'status' in value
   );
+}
+
+async function waitAtLeast<T>(promise: Promise<T>, durationMs: number): Promise<T> {
+  if (durationMs <= 0) {
+    return promise;
+  }
+
+  const [result] = await Promise.all([promise, delay(durationMs)]);
+  return result;
+}
+
+function delay(durationMs: number) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, durationMs);
+  });
 }

@@ -3397,15 +3397,15 @@ ready=true and isBusy=false:
   Agent 실행: 0%, 실행 대기
 
 progressLabel includes "Parsing":
-  문서 파싱: running animation 또는 demo 65%
+  문서 파싱: frontend fake timer로 10초 동안 0% -> 100%
   Agent 실행: 0%, 문서 파싱 완료 후 실행 대기
 
 progressLabel includes "agent" or "Agent":
   문서 파싱: 100%, 파싱 완료
-  Agent 실행: running animation 또는 demo 70%
+  Agent 실행: frontend fake timer로 5초 동안 0% -> 100%
 ```
 
-정확한 percentage가 backend에서 제공되지 않으면, 실행 중에는 animated striped bar 또는 고정 demo percentage를 사용한다. backend가 세부 진행률을 제공하는 것처럼 오해되게 만들지 않는다.
+정확한 percentage가 backend에서 제공되지 않으므로, frontend fake timer로만 숫자를 증가시킨다. 화면에는 `x%`만 표시하고 `데모 진행` 같은 문구는 붙이지 않는다. backend가 세부 진행률을 제공하는 것처럼 오해되게 만들지 않는다.
 
 - [ ] **Step 3: 순차 실행 흐름을 명확하게 표현**
 
@@ -3482,6 +3482,248 @@ desktop/mobile에서 텍스트 overflow가 없다.
 ```powershell
 git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
 git commit -m "feat: enlarge document runtime progress"
+```
+
+---
+
+### Task 15: 은행앱형 입금/송금 화면 및 송금 Slide-over
+
+**목적:**
+
+현재 `입금/송금` 화면은 `생활비 입금`, `정상 등록금 송금`, `위험 보증금 송금` preset 버튼과 단순 거래 row 중심이라 실제 은행 앱보다는 내부 데모 dashboard처럼 보인다. 이 Task는 입금/송금 파트를 실존 은행 앱의 계좌 상세·거래내역·송금 흐름처럼 보이게 재구성한다.
+
+사용자는 일반 은행 앱에서 송금하는 것처럼 입력해야 한다. `Agent`, `사전심사`, `RAG`, `Rule`, `Human Gate` 같은 기술 설명은 송금 form 안에서 미리 노출하지 않는다. 위험 신호가 발생한 뒤에만 `거래 확인 필요` 상태와 담당자 Review Packet으로 전환되며 Agent 개입이 드러난다.
+
+**Reference UX 근거:**
+
+- 전북은행 쏙뱅크: 계좌를 한 번에 조회하고 이체까지 수행하는 계좌 중심 모바일뱅킹, 소액은 빠르게·큰 금액은 추가 인증으로 안전하게 이체하는 패턴.
+- NH올원뱅크: 송금, 거래내역조회, 전계좌조회를 큰 글씨와 명확한 계좌 업무 흐름으로 제공하는 패턴.
+- 토스: 송금 전 사기 계좌 조회와 안전 확인처럼, 일반 송금 흐름 중 위험 신호가 있을 때만 별도 주의/보류 UX로 전환하는 패턴.
+
+**Files:**
+
+- Modify: `web/src/components/BankingPanel.tsx`
+- Create if useful: `web/src/components/TransferSlideOver.tsx`
+- Modify: `web/src/hooks/useDemoWorkspace.ts`
+- Modify: `web/src/domain/presets.ts` only if preset mapping needs to be exposed through form values
+- Modify: `web/src/styles.css`
+- Test: `web/src/components/BankingPanel.test.tsx` or `web/src/components/TransferSlideOver.test.tsx`
+- Update existing hook tests if transfer handlers receive form input instead of fixed preset-only calls
+
+- [ ] **Step 1: Replace preset-button layout with bank account detail layout**
+
+`BankingPanel` should look like an actual bank account detail screen.
+
+Main screen structure:
+
+```text
+입금/송금
+
+[제한계좌 카드]
+계좌명 / 계좌번호 / 잔액
+오늘 송금 가능액 / 일일 송금한도 / 계좌 상태
+
+[생활비 입금] [송금하기]
+
+[거래내역 feed]
+날짜
+상대명 / 거래 목적
+입금·출금 금액
+거래 상태 badge
+```
+
+Requirements:
+
+- Keep `생활비 입금` button as-is in behavior.
+- Remove visible `정상 등록금 송금` and `위험 보증금 송금` preset buttons from the main screen.
+- Add a single primary `송금하기` button.
+- Transaction history must look like a mobile banking feed, not a developer table.
+- Use Korean banking UI labels such as `거래내역`, `출금계좌`, `송금한도`, `오늘 송금 가능액`, `처리상태`.
+- Keep the JB Bank blue/navy/white theme and restrained banking style.
+
+- [ ] **Step 2: Add 송금하기 slide-over**
+
+When the user clicks `송금하기`, open a right-side overlay slide-over on desktop. On mobile, it should behave like a near-full-screen sheet.
+
+Slide-over structure:
+
+```text
+송금하기
+
+출금계좌
+- 제한계좌
+- 계좌번호
+- 잔액
+
+받는 분
+- 은행 선택
+- 계좌번호
+- 받는 분 이름
+
+보낼 금액
+- amount input
+
+송금 구분
+- 등록금
+- 보증금
+- 생활비
+- 기타
+
+통장 표시
+- 내 통장 표시
+- 받는 분 통장 표시
+
+[다음]
+```
+
+Important:
+
+- Do not show `Agent`, `사전심사`, `RAG`, `Rule`, `Human Gate`, `위험 탐지` in the form.
+- The form should feel like ordinary bank transfer input.
+- Use normal banking copy: `받는 분`, `보낼 금액`, `송금 구분`, `내 통장 표시`, `받는 분 통장 표시`.
+- Use icons only where natural, such as close, back, transfer, check.
+
+- [ ] **Step 3: Add transfer confirmation step**
+
+After `다음`, show a confirmation view inside the same slide-over.
+
+```text
+송금 정보 확인
+
+받는 분
+은행 / 계좌번호
+보낼 금액
+송금 구분
+출금계좌
+수수료 0원
+
+[이전] [송금하기]
+```
+
+This confirmation step still must not mention Agent or risk checking.
+
+- [ ] **Step 4: Map form input to existing demo scenarios**
+
+Keep existing backend behavior and scenario meaning, but trigger it from user-entered form values.
+
+Normal tuition transfer demo:
+
+```text
+송금 구분: 등록금
+받는 분 이름: Jeonbuk Global University
+금액: 3,500,000
+```
+
+Risky housing deposit demo:
+
+```text
+송금 구분: 보증금
+받는 분 이름: Kim Minho
+금액: 8,000,000
+```
+
+Risky demo must remain aligned with current Review Packet:
+
+```text
+요청 수취인: Kim Minho
+기대 임대인: Park Jisoo
+위험 사유: 한도 초과 + 수취인 불일치 + 보증금 증빙 누락
+```
+
+Implementation guidance:
+
+- Prefer changing `runNormalTuitionTransfer` and `runRiskyHousingTransfer` to accept form-derived input, or add a single `runTransferFromForm` helper.
+- Preserve existing endpoint usage: `api.createTransfer(account.account_id, transferRequest)`.
+- Do not change FastAPI/backend/agent graph unless absolutely required.
+- If the form values match the normal tuition scenario, call the normal transfer request.
+- If the form values match the risky housing scenario, call the risky transfer request and surface the existing `transaction_exception_review` gate.
+
+- [ ] **Step 5: Risk transition UX**
+
+When a risky transfer returns `PENDING_REVIEW`, the customer-facing result should first feel like a bank transaction hold, not a technical Agent message.
+
+Customer-facing copy example:
+
+```text
+거래 확인이 필요합니다.
+입력하신 송금은 담당자 확인 후 처리됩니다.
+```
+
+Then the app may transition to the existing Officer Review Packet view. The Officer View is where Agent, Rule Engine, Policy RAG, Human Gate explanations become visible.
+
+- [ ] **Step 6: Styling requirements**
+
+`web/src/styles.css` should add or replace banking-specific styles.
+
+Suggested classes:
+
+```css
+.banking-account-card
+.banking-action-row
+.transaction-feed
+.transaction-feed-item
+.transaction-amount--in
+.transaction-amount--out
+.transfer-overlay
+.transfer-backdrop
+.transfer-panel
+.transfer-panel-header
+.transfer-form
+.transfer-confirmation
+.transfer-field
+.transfer-purpose-options
+```
+
+Design requirements:
+
+- First impression must look like a real bank app/account detail screen.
+- Follow actual mobile banking patterns: account card, large balance, clear CTA, feed-like transaction history, separated transfer flow.
+- Use 8px or smaller border radius unless an existing style requires otherwise.
+- Avoid dashboard/table feeling.
+- Avoid exposing internal demo labels such as preset, sandbox, mock in the customer UI.
+- Desktop slide-over should not break the existing right inspector layout.
+- Mobile slide-over should not overflow horizontally.
+- Text must not overflow in buttons, feed items, badges, or form fields.
+
+- [ ] **Step 7: Tests**
+
+Add focused frontend tests:
+
+- Main banking screen renders account card, `생활비 입금`, `송금하기`, and transaction feed.
+- Main banking screen does not render `정상 등록금 송금` or `위험 보증금 송금` preset buttons.
+- Clicking `송금하기` opens the slide-over.
+- Transfer form allows entering normal tuition transfer values and calls the transfer handler.
+- Transfer form allows entering risky housing deposit values and calls the transfer handler.
+- Customer transfer form does not render `Agent`, `RAG`, `Rule`, or `Human Gate`.
+
+- [ ] **Step 8: Verification**
+
+Run:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+Then verify `http://127.0.0.1:5173`:
+
+```text
+입금/송금 화면이 실제 은행 앱의 계좌 상세 화면처럼 보인다.
+생활비 입금 버튼은 기존처럼 동작한다.
+송금하기 버튼으로 slide-over가 열린다.
+송금 form에는 Agent/RAG/Rule/Human Gate 표현이 없다.
+정상 등록금 송금 값을 직접 입력하면 기존 정상 송금 시나리오가 실행된다.
+위험 보증금 송금 값을 직접 입력하면 PENDING_REVIEW와 담당자 Review Packet으로 이어진다.
+거래내역은 feed처럼 보이고 table/dashboard처럼 보이지 않는다.
+desktop/mobile에서 overflow와 console error가 없다.
+```
+
+- [ ] **Step 9: Commit**
+
+```powershell
+git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: redesign banking transfer flow"
 ```
 
 ## Self-Review Checklist

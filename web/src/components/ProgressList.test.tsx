@@ -1,8 +1,16 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgressList } from './ProgressList';
 
 describe('ProgressList', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('renders parse and agent as prominent sequential process meters', () => {
     render(
       <ProgressList
@@ -19,8 +27,20 @@ describe('ProgressList', () => {
     expect(screen.getByText('파일 준비 완료')).toBeInTheDocument();
 
     expect(screen.getByText('LlamaParse')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: '문서 파싱 진행률' })).toHaveAttribute('aria-valuenow', '65');
+    const parseProgress = screen.getByRole('progressbar', { name: '문서 파싱 진행률' });
+    expect(parseProgress).toHaveAttribute('aria-valuenow', '0');
     expect(screen.getByText('문서에서 구조화 필드를 추출하는 중')).toBeInTheDocument();
+    expect(screen.queryByText(/데모 진행/)).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(parseProgress).toHaveAttribute('aria-valuenow', '50');
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(parseProgress).toHaveAttribute('aria-valuenow', '100');
 
     expect(screen.getByText('Agent Graph')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Agent 실행 진행률' })).toHaveAttribute('aria-valuenow', '0');
@@ -40,7 +60,18 @@ describe('ProgressList', () => {
 
     expect(screen.getByRole('progressbar', { name: '문서 파싱 진행률' })).toHaveAttribute('aria-valuenow', '100');
     expect(screen.getByText('파싱 완료')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: 'Agent 실행 진행률' })).toHaveAttribute('aria-valuenow', '70');
+    const agentProgress = screen.getByRole('progressbar', { name: 'Agent 실행 진행률' });
+    expect(agentProgress).toHaveAttribute('aria-valuenow', '0');
     expect(screen.getByText('Rule, Policy RAG, Human Gate 점검 실행 중')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(2_500);
+    });
+    expect(agentProgress).toHaveAttribute('aria-valuenow', '50');
+
+    act(() => {
+      vi.advanceTimersByTime(2_500);
+    });
+    expect(agentProgress).toHaveAttribute('aria-valuenow', '100');
   });
 });

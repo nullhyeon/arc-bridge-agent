@@ -7,6 +7,7 @@ import {
   Loader2,
   type LucideIcon,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 export interface ProgressItem {
   id: string;
@@ -20,9 +21,12 @@ interface ProcessMeter {
   layer: string;
   description: string;
   status: ProgressItem['status'];
-  value: number;
+  durationMs: number;
   Icon: LucideIcon;
 }
+
+const PARSE_PROGRESS_DURATION_MS = 10_000;
+const AGENT_PROGRESS_DURATION_MS = 5_000;
 
 export function ProgressList({ items }: { items: ProgressItem[] }) {
   const uploadStatus = itemStatus(items, 'upload');
@@ -31,6 +35,8 @@ export function ProgressList({ items }: { items: ProgressItem[] }) {
   const filesReady = uploadStatus === 'done';
   const parseMeter = buildParseMeter({ filesReady, parseStatus, agentStatus });
   const agentMeter = buildAgentMeter({ filesReady, parseStatus, agentStatus });
+  const parseValue = useTimedProgress(parseMeter.status, parseMeter.durationMs);
+  const agentValue = useTimedProgress(agentMeter.status, agentMeter.durationMs);
 
   return (
     <section className="progress-panel" aria-label="문서 런타임">
@@ -46,7 +52,10 @@ export function ProgressList({ items }: { items: ProgressItem[] }) {
       </div>
 
       <div className="progress-process-list">
-        {[parseMeter, agentMeter].map((meter) => (
+        {[
+          { ...parseMeter, value: parseValue },
+          { ...agentMeter, value: agentValue },
+        ].map((meter) => (
           <article className={`progress-process progress-process--${meter.status}`} key={meter.id}>
             <div className="progress-process-heading">
               <div className="progress-process-icon">
@@ -58,7 +67,7 @@ export function ProgressList({ items }: { items: ProgressItem[] }) {
               </div>
               <strong className="progress-process-status">
                 {meter.status === 'running' ? <Loader2 size={15} aria-hidden="true" /> : statusIcon(meter.status)}
-                {statusLabel(meter.status, meter.value)}
+                {statusLabel(meter.value)}
               </strong>
             </div>
             <div
@@ -102,7 +111,7 @@ function buildParseMeter({
       layer: 'LlamaParse',
       description: '파싱 완료',
       status: 'done',
-      value: 100,
+      durationMs: PARSE_PROGRESS_DURATION_MS,
       Icon: FileJson2,
     };
   }
@@ -114,7 +123,7 @@ function buildParseMeter({
       layer: 'LlamaParse',
       description: '문서에서 구조화 필드를 추출하는 중',
       status: 'running',
-      value: 65,
+      durationMs: PARSE_PROGRESS_DURATION_MS,
       Icon: FileJson2,
     };
   }
@@ -125,7 +134,7 @@ function buildParseMeter({
     layer: 'LlamaParse',
     description: filesReady ? '실행 준비 완료' : '필수 파일 업로드 대기 중',
     status: 'pending',
-    value: 0,
+    durationMs: PARSE_PROGRESS_DURATION_MS,
     Icon: FileJson2,
   };
 }
@@ -146,7 +155,7 @@ function buildAgentMeter({
       layer: 'Agent Graph',
       description: '담당자 검토 패킷 준비 완료',
       status: 'done',
-      value: 100,
+      durationMs: AGENT_PROGRESS_DURATION_MS,
       Icon: GitBranch,
     };
   }
@@ -158,7 +167,7 @@ function buildAgentMeter({
       layer: 'Agent Graph',
       description: 'Rule, Policy RAG, Human Gate 점검 실행 중',
       status: 'running',
-      value: 70,
+      durationMs: AGENT_PROGRESS_DURATION_MS,
       Icon: GitBranch,
     };
   }
@@ -169,9 +178,41 @@ function buildAgentMeter({
     layer: 'Agent Graph',
     description: filesReady || parseStatus === 'running' ? '문서 파싱 완료 후 실행 대기' : '실행 대기',
     status: 'pending',
-    value: 0,
+    durationMs: AGENT_PROGRESS_DURATION_MS,
     Icon: GitBranch,
   };
+}
+
+function useTimedProgress(status: ProgressItem['status'], durationMs: number) {
+  const [value, setValue] = useState(() => progressValueForStatus(status));
+
+  useEffect(() => {
+    if (status !== 'running') {
+      setValue(progressValueForStatus(status));
+      return;
+    }
+
+    const startedAt = Date.now();
+    setValue(0);
+
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const nextValue = Math.min(100, Math.round((elapsed / durationMs) * 100));
+      setValue(nextValue);
+
+      if (nextValue >= 100) {
+        window.clearInterval(timer);
+      }
+    }, 100);
+
+    return () => window.clearInterval(timer);
+  }, [durationMs, status]);
+
+  return value;
+}
+
+function progressValueForStatus(status: ProgressItem['status']) {
+  return status === 'done' ? 100 : 0;
 }
 
 function statusIcon(status: ProgressItem['status']) {
@@ -179,8 +220,6 @@ function statusIcon(status: ProgressItem['status']) {
   return <Clock3 size={15} aria-hidden="true" />;
 }
 
-function statusLabel(status: ProgressItem['status'], value: number) {
-  if (status === 'done') return '완료';
-  if (status === 'running') return `${value}% 데모 진행`;
-  return '대기';
+function statusLabel(value: number) {
+  return `${value}%`;
 }

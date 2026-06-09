@@ -884,33 +884,401 @@ input:focus-visible {
   color: var(--jb-navy);
 }
 
-.preset-grid {
+.banking-workspace {
+  position: relative;
+  overflow: hidden;
+}
+
+.banking-account-card {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+  border: 1px solid #c9ddf0;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #f8fbff 0%, #eef7ff 100%);
+  padding: 18px;
+}
+
+.banking-account-card__top,
+.transaction-feed-header,
+.transaction-feed-item,
+.banking-action-row,
+.transfer-panel-header,
+.transfer-panel-actions,
+.transfer-confirm-list div {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 20px 0;
-}
-
-.transaction-table {
-  display: grid;
-  gap: 8px;
-}
-
-.transaction-row {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr) 150px 130px;
   align-items: center;
+}
+
+.banking-account-card__top,
+.transaction-feed-header,
+.transaction-feed-item,
+.transfer-panel-header,
+.transfer-confirm-list div {
+  justify-content: space-between;
+}
+
+.banking-account-card__top span,
+.banking-balance span,
+.banking-limit-grid span,
+.transfer-account-summary span,
+.transfer-field span,
+.transfer-confirm-list dt {
+  color: var(--jb-text-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.banking-account-card__top strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--jb-navy);
+  font-size: 16px;
+}
+
+.banking-balance strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--jb-navy);
+  font-size: 30px;
+  letter-spacing: 0;
+}
+
+.banking-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.banking-limit-grid div {
+  min-width: 0;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 11px;
+}
+
+.banking-limit-grid strong {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--jb-navy);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.banking-action-row {
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.transaction-feed {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.transaction-feed-header {
   gap: 12px;
   border-bottom: 1px solid var(--jb-border);
-  padding: 10px 0;
+  padding-bottom: 10px;
 }
 
-.transaction-row span,
-.transaction-row strong {
+.transaction-feed-header h2 {
+  margin: 2px 0 0;
+  color: var(--jb-navy);
+  font-size: 17px;
+}
+
+.transaction-feed-item {
+  gap: 12px;
+  border-bottom: 1px solid var(--jb-border);
+  padding: 12px 0;
+}
+
+.transaction-feed-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--jb-blue-soft);
+  color: var(--jb-blue);
+}
+
+.transaction-feed-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.transaction-feed-main > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.transaction-feed-main strong,
+.transaction-feed-main span,
+.transaction-amount--in,
+.transaction-amount--out {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.transaction-feed-main strong {
+  color: var(--jb-navy);
+  font-size: 14px;
+}
+
+.transaction-feed-main span {
+  display: block;
+  margin-top: 4px;
+  color: var(--jb-text-muted);
+  font-size: 12px;
+}
+
+.transaction-amount--in,
+.transaction-amount--out {
+  flex: 0 0 auto;
+  max-width: 170px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.transaction-amount--in {
+  color: var(--jb-success);
+}
+
+.transaction-amount--out {
+  color: var(--jb-navy);
+}
+
+.transfer-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.transfer-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(15 23 42 / 24%);
+}
+
+.transfer-panel {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(440px, calc(100vw - 28px));
+  height: 100%;
+  overflow: auto;
+  border-left: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  box-shadow: -14px 0 30px rgb(15 23 42 / 16%);
+  animation: transfer-slide-in 180ms ease-out;
+}
+
+.transfer-panel-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  gap: 12px;
+  border-bottom: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  padding: 18px;
+}
+
+.transfer-panel-header h2 {
+  margin: 3px 0 0;
+  color: var(--jb-navy);
+  font-size: 20px;
+}
+
+.icon-button {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  color: var(--jb-navy);
+}
+
+.transfer-form,
+.transfer-confirmation {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px;
+}
+
+.transfer-section,
+.transfer-account-summary,
+.transfer-result {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #fbfcfe;
+  padding: 14px;
+}
+
+.transfer-section h3,
+.transfer-confirmation h3,
+.transfer-result h3 {
+  margin: 0;
+  color: var(--jb-navy);
+  font-size: 16px;
+}
+
+.transfer-account-summary strong {
+  color: var(--jb-navy);
+  font-size: 16px;
+}
+
+.transfer-account-summary p,
+.transfer-account-summary small,
+.transfer-helper,
+.transfer-result p {
+  margin: 0;
+  color: var(--jb-text-muted);
+  font-size: 13px;
+}
+
+.transfer-field {
+  display: grid;
+  gap: 6px;
+}
+
+.transfer-field input,
+.transfer-field select {
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 0 11px;
+  color: var(--jb-navy);
+  font: inherit;
+}
+
+.transfer-field--amount input {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.transfer-purpose-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.transfer-purpose-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 0 10px;
+  color: var(--jb-navy);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.transfer-purpose-options input {
+  margin: 0;
+}
+
+.transfer-panel-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.transfer-panel-actions--split {
+  justify-content: space-between;
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--jb-blue);
+  font-weight: 800;
+}
+
+.transfer-confirm-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.transfer-confirm-list div {
+  gap: 12px;
+  border-bottom: 1px solid var(--jb-border);
+  padding: 12px;
+}
+
+.transfer-confirm-list div:last-child {
+  border-bottom: 0;
+}
+
+.transfer-confirm-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--jb-navy);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-result {
+  align-content: center;
+  justify-items: center;
+  min-height: 360px;
+  margin: 18px;
+  text-align: center;
+}
+
+.transfer-result svg {
+  color: var(--jb-success);
+}
+
+.transfer-result--review svg {
+  color: var(--jb-review);
+}
+
+@keyframes transfer-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 
 .arc-upload-box {
@@ -1035,8 +1403,14 @@ input:focus-visible {
   .document-slot-list,
   .account-summary,
   .account-strip,
+  .banking-limit-grid,
   .review-findings-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .banking-action-row {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .transaction-row {
@@ -1058,6 +1432,10 @@ input:focus-visible {
 
   .progress-prerequisite {
     max-width: 100%;
+  }
+
+  .transfer-panel {
+    width: min(420px, calc(100vw - 20px));
   }
 }
 
@@ -1123,6 +1501,60 @@ input:focus-visible {
   .primary-button,
   .secondary-button {
     width: 100%;
+  }
+
+  .banking-account-card {
+    padding: 15px;
+  }
+
+  .banking-balance strong {
+    font-size: 24px;
+  }
+
+  .transaction-feed-item {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .transaction-feed-main {
+    flex: 1 1 190px;
+  }
+
+  .transaction-feed-main > div {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .transaction-amount--in,
+  .transaction-amount--out {
+    max-width: 100%;
+    width: 100%;
+    text-align: left;
+  }
+
+  .transfer-panel {
+    width: 100vw;
+    border-left: 0;
+  }
+
+  .transfer-panel-header,
+  .transfer-form,
+  .transfer-confirmation {
+    padding: 16px;
+  }
+
+  .transfer-purpose-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transfer-confirm-list div,
+  .transfer-panel-actions--split {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .transfer-confirm-list dd {
+    text-align: left;
   }
 
   .transaction-row {
