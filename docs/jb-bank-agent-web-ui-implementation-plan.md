@@ -87,6 +87,7 @@ web/src/api/client.test.ts
 web/src/domain/playbooks.ts
 web/src/domain/journey.ts
 web/src/domain/presets.ts
+web/src/domain/reviewPackets.ts
 web/src/domain/timeline.ts
 web/src/domain/journey.test.ts
 web/src/hooks/useDemoWorkspace.ts
@@ -3145,6 +3146,173 @@ git commit -m "fix: stabilize web UI demo path"
 ```
 
 If no fixes were required, do not create an empty commit.
+
+---
+
+### Task 13: Officer Review Packet Evidence Stack
+
+**Purpose:**
+
+The current Officer View must not show only a short message such as `담당자 검토가 필요합니다.`. For the demo, each officer gate should look like a professional review packet that explains what the agent checked, what matched or failed, which RAG policy evidence was used, and why the final decision remains a human officer decision.
+
+Use the approved **A. Evidence Stack** design:
+
+```text
+판단 요약
+-> 주요 확인 결과
+-> RAG 정책 근거
+-> Agent Explanation
+-> 담당자 액션
+```
+
+**Files:**
+
+- Create: `web/src/domain/reviewPackets.ts`
+- Test: `web/src/domain/reviewPackets.test.ts`
+- Modify: `web/src/components/OfficerReviewPanel.tsx`
+- Modify: `web/src/styles.css`
+
+- [ ] **Step 1: Add static demo review packet domain data**
+
+Create `web/src/domain/reviewPackets.ts`.
+
+Define a typed packet structure:
+
+```ts
+import type { GateType } from '../api/types';
+
+export interface ReviewPacketFinding {
+  label: string;
+  status: 'pass' | 'review' | 'risk';
+  detail: string;
+}
+
+export interface ReviewPacketPolicyRef {
+  refId: string;
+  title: string;
+  excerpt: string;
+}
+
+export interface DemoReviewPacket {
+  title: string;
+  badge: string;
+  summary: string;
+  findings: ReviewPacketFinding[];
+  policyRefs: ReviewPacketPolicyRef[];
+  agentExplanation: string;
+}
+
+export function getDemoReviewPacket(gateType: GateType): DemoReviewPacket {
+  return REVIEW_PACKETS[gateType];
+}
+```
+
+Add static demo packets for all three gate types:
+
+- `onboarding_officer_decision`
+  - Show that passport, visa, admission letter, tuition invoice, and residence proof were parsed.
+  - Include matches such as applicant name, school name, D-2/student purpose, tuition purpose, residence evidence.
+  - Include RAG refs such as `JB-FX-ONBOARD-02`, `JB-KYC-DOC-04`.
+  - Explain that RAG/Rule/LLM produced an approval candidate, but officer approval is required.
+
+- `transaction_exception_review`
+  - Show risk signals: 8,000,000 KRW housing deposit transfer, 3,000,000 KRW daily limit exceeded, payee mismatch, missing lease/landlord evidence.
+  - Include RAG refs such as `settlement_transaction_review_policy#TX-007`, `document_mismatch_review_policy`.
+  - Explain that the transfer is held as `PENDING_REVIEW` before execution and must be approved or rejected by the officer.
+
+- `arc_conversion_decision`
+  - Show ARC name, passport/onboarding identity, case history, and limited account customer record comparison.
+  - Include RAG refs such as `foreign_customer_identity_policy#ARC-001`, `limited_account_opening_policy#ACCT-004`.
+  - Explain that the agent recommends standard account conversion candidate status, but the officer makes the final decision.
+
+- [ ] **Step 2: Add review packet tests**
+
+Create `web/src/domain/reviewPackets.test.ts`.
+
+Tests should verify:
+
+- every `GateType` returns a packet,
+- each packet has at least one finding,
+- each packet has at least one policy reference,
+- each packet includes an agent explanation,
+- unknown gate types are not silently accepted by TypeScript.
+
+- [ ] **Step 3: Update OfficerReviewPanel to render Evidence Stack**
+
+Modify `web/src/components/OfficerReviewPanel.tsx`.
+
+Replace the current single `review-summary` body with:
+
+```tsx
+const packet = getDemoReviewPacket(gate.gate_type);
+```
+
+Render these sections in order:
+
+1. Header: `Officer View`, packet title, compact gate status badge.
+2. Summary block: packet summary plus a small technical label such as `Rule + Policy RAG + LLM Evidence Reasoning`.
+3. Findings grid/list: each finding shows label, status badge, detail.
+4. RAG policy evidence: each policy ref shows `refId`, title, and short excerpt.
+5. Agent Explanation: paragraph explaining why the agent routed the case to a human gate.
+6. Existing actions: `Approve`, `Request Supplement`, `Reject`.
+
+Do not claim that RAG approved or rejected the case. Use wording like “정책 근거 후보”, “담당자 확인 항목”, “전환 후보”, “사전심사 결과”.
+
+- [ ] **Step 4: Add JB-native dense CSS**
+
+Modify `web/src/styles.css`.
+
+Add styles for:
+
+```css
+.review-packet-stack
+.review-decision-brief
+.review-tech-label
+.review-findings-grid
+.review-finding
+.review-finding--pass
+.review-finding--review
+.review-finding--risk
+.review-policy-list
+.review-policy-item
+.review-agent-note
+```
+
+Design requirements:
+
+- Keep the existing JB Bank theme variables.
+- Use 8px or smaller border radius.
+- Avoid nested decorative cards.
+- Make the packet dense and scannable for demo presentation.
+- Keep mobile layout readable; findings should collapse to one column.
+- Button text must not overflow.
+
+- [ ] **Step 5: Verification**
+
+Run:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+Then start or reuse the dev server and verify `http://127.0.0.1:5173`:
+
+```text
+Officer View appears for onboarding, risky transfer, and ARC conversion.
+Each Officer View shows 판단 요약, 주요 확인 결과, RAG 정책 근거, Agent Explanation.
+No console errors.
+Text does not overflow on desktop or mobile.
+Approve still advances the demo path.
+```
+
+- [ ] **Step 6: Commit**
+
+```powershell
+git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: enrich officer review packets"
+```
 
 ## Self-Review Checklist
 

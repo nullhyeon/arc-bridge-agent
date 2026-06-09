@@ -374,7 +374,8 @@ input:focus-visible {
   cursor: pointer;
   font-weight: 800;
   padding: 0 14px;
-  white-space: nowrap;
+  text-align: center;
+  white-space: normal;
 }
 
 .primary-button {
@@ -453,6 +454,199 @@ input:focus-visible {
   margin: 8px 0 0;
   color: var(--jb-text);
   line-height: 1.55;
+}
+
+.review-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.review-title-row h1 {
+  min-width: 0;
+}
+
+.review-packet-stack {
+  display: grid;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.review-decision-brief {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  overflow: hidden;
+  border: 1px solid var(--jb-border);
+  border-left: 4px solid var(--jb-blue);
+  border-radius: 8px;
+  background: var(--jb-blue-soft);
+  padding: 18px;
+}
+
+.review-decision-brief h2,
+.review-section-title h2,
+.review-finding h3,
+.review-policy-item h3 {
+  margin: 0;
+}
+
+.review-decision-brief h2,
+.review-section-title h2 {
+  color: var(--jb-navy);
+  font-size: 15px;
+}
+
+.review-decision-brief p,
+.review-finding p,
+.review-policy-item p,
+.review-agent-note p {
+  margin: 0;
+  color: var(--jb-text);
+  line-height: 1.58;
+}
+
+.review-tech-label,
+.review-gate-code,
+.review-policy-item span,
+.review-finding-status {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.review-tech-label {
+  display: inline-flex;
+  margin-bottom: 6px;
+  color: var(--jb-blue);
+}
+
+.review-gate-code {
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: var(--jb-surface);
+  color: var(--jb-text-muted);
+  padding: 5px 8px;
+}
+
+.review-section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.review-findings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.review-finding {
+  display: grid;
+  gap: 8px;
+  min-height: 118px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 12px;
+}
+
+.review-finding > div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.review-finding h3 {
+  min-width: 0;
+  color: var(--jb-navy);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.review-finding p,
+.review-policy-item p,
+.review-agent-note p {
+  overflow-wrap: anywhere;
+  color: var(--jb-text-muted);
+  font-size: 13px;
+}
+
+.review-finding--pass {
+  border-left: 4px solid var(--jb-success);
+}
+
+.review-finding--review {
+  border-left: 4px solid var(--jb-review);
+}
+
+.review-finding--risk {
+  border-left: 4px solid var(--jb-danger);
+}
+
+.review-finding-status {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+
+.review-finding-status--pass {
+  background: var(--jb-success-bg);
+  color: var(--jb-success);
+}
+
+.review-finding-status--review {
+  background: var(--jb-review-bg);
+  color: var(--jb-review);
+}
+
+.review-finding-status--risk {
+  background: var(--jb-danger-bg);
+  color: var(--jb-danger);
+}
+
+.review-policy-list {
+  display: grid;
+  gap: 8px;
+}
+
+.review-policy-item {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #fbfcfe;
+  padding: 12px 14px;
+}
+
+.review-policy-item span {
+  overflow-wrap: anywhere;
+  color: var(--jb-blue);
+}
+
+.review-policy-item h3 {
+  color: var(--jb-navy);
+  font-size: 14px;
+}
+
+.review-agent-note {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface-muted);
+  padding: 14px;
+}
+
+.review-agent-note .review-section-title {
+  margin-bottom: 0;
 }
 
 .account-summary {
@@ -659,7 +853,8 @@ input:focus-visible {
   .form-grid--two,
   .document-slot-list,
   .account-summary,
-  .account-strip {
+  .account-strip,
+  .review-findings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -688,6 +883,23 @@ input:focus-visible {
 
   .workspace-panel h1 {
     font-size: 22px;
+  }
+
+  .review-title-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .review-decision-brief,
+  .review-finding,
+  .review-policy-item,
+  .review-agent-note {
+    padding: 14px;
+  }
+
+  .review-finding > div {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .journey-rail {
