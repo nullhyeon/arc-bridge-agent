@@ -800,7 +800,7 @@ export interface UploadedDocumentResponse {
   document_id: string;
   document_type: DocumentType;
   source_type: string;
-  file_path?: string | null;
+  filename?: string | null;
   file_hash?: string | null;
   parsed_document?: Record<string, unknown>;
 }
@@ -4015,6 +4015,325 @@ desktop/mobile에서 overflow와 console error가 없다.
 ```powershell
 git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
 git commit -m "feat: redesign officer review console"
+```
+
+---
+
+### Task 17: Officer Review Submitted Document Download Card
+
+**Purpose:**
+
+Make the Officer View feel like a real bank review console by giving the 담당자 direct access to the original documents uploaded by the customer. This should be a real download flow, not a mock-only visual affordance.
+
+**Design Decision:**
+
+Use **A안: 실무형 문서 체크리스트**.
+
+Place a compact `제출 문서` section in the left Decision Lane, below `핵심 위험 신호` and above the officer action buttons.
+
+```text
+판단 요약
+담당자 검토 사유
+핵심 위험 신호
+제출 문서
+승인 / 보완 요청 / 거절
+```
+
+The document card should look operational and restrained, not like a separate file manager.
+
+```text
+제출 문서
+
+[파싱 완료] 여권              customer-passport-upload.pdf      원본 다운로드
+[파싱 완료] 비자              customer-visa-upload.pdf          원본 다운로드
+[파싱 완료] 입학허가서         customer-admission-upload.pdf     원본 다운로드
+[파싱 완료] 등록금 고지서       customer-tuition-upload.pdf       원본 다운로드
+[검토 대상] 거주증빙           customer-residence-upload.pdf     원본 다운로드
+```
+
+UI requirements:
+
+- Use Korean labels by default: `제출 문서`, `파싱 완료`, `검토 대상`, `원본 다운로드`.
+- Use an icon-first button for download. If visible text is used, keep it compact as `원본 다운로드`; do not use a large CTA.
+- Add a hover tooltip and accessible label per document, such as `여권 원본 다운로드`, `비자 원본 다운로드`, `거주증빙 원본 다운로드`.
+- Keep each row dense: document label, status badge, actual uploaded filename, download action.
+- Do not expose local server paths such as `storage/uploads/...` or raw `file_path` in the UI.
+- The section should fill the empty lower-left area without competing with the decision buttons.
+- The same component can be reused for onboarding, risky transfer, and ARC conversion gates, but onboarding is the primary demo target.
+- Mobile layout improvements are excluded from this task; verify the desktop demo view only.
+
+**Files:**
+
+- Modify: `src/arc_bridge_agent/api/routes/documents.py`
+- Modify: `src/arc_bridge_agent/services/agent_service.py`
+- Test: `tests/test_api_backend.py`
+- Modify: `web/src/api/types.ts`
+- Modify: `web/src/api/client.ts`
+- Test: `web/src/api/client.test.ts`
+- Modify: `web/src/domain/reviewPackets.ts`
+- Modify: `web/src/domain/reviewPacketsOnboarding.ts`
+- Modify: `web/src/domain/reviewPacketsTransaction.ts`
+- Modify: `web/src/domain/reviewPacketsArc.ts`
+- Modify: `web/src/components/OfficerReviewPanel.tsx`
+- Test: `web/src/components/OfficerReviewPanel.test.tsx`
+- Modify: `web/src/components/officerReviewConsole.css`
+- Modify if needed: `web/src/hooks/useDemoWorkspace.ts`
+- Test if needed: `web/src/hooks/useDemoWorkspace.test.tsx`
+
+- [ ] **Step 1: Add failing backend download API tests**
+
+Extend `tests/test_api_backend.py`.
+
+Test the real file download path:
+
+```python
+def test_uploaded_document_can_be_downloaded_by_case_and_document_id(tmp_path: Path):
+    # Given: a case with an uploaded PDF document
+    # When: GET /cases/{case_id}/documents/{document_id}/download
+    # Then: the response returns the original uploaded bytes
+```
+
+Assertions:
+
+- Upload a PDF with distinctive bytes, for example `b"%PDF-1.4\npassport-original\n"`.
+- The upload response returns `document_id`.
+- `GET /cases/{case_id}/documents/{document_id}/download` returns `200`.
+- Response body equals the original uploaded bytes.
+- `content-disposition` contains `attachment`.
+- The download filename uses the sanitized uploaded filename first, for example `customer-passport-upload.pdf`.
+- If the original filename is empty after sanitization, use a type-based fallback such as `passport.pdf`.
+- The public response does not include `file_path`, and the frontend does not need local storage paths.
+
+Add an error-path test:
+
+```python
+def test_document_download_returns_404_when_document_has_no_stored_file(tmp_path: Path):
+    # Given: a structured JSON document without an uploaded file
+    # When: the download endpoint is called
+    # Then: the API returns 404
+```
+
+Expected behavior:
+
+- Structured JSON documents are listable but not downloadable as original files.
+- Missing file or missing document returns `404`.
+- Cross-case access must not work because the route resolves by both `case_id` and `document_id`.
+
+- [ ] **Step 2: Implement backend download endpoint**
+
+Add:
+
+```text
+GET /cases/{case_id}/documents/{document_id}/download
+```
+
+Backend behavior:
+
+- Resolve the document through repository/service using both `case_id` and `document_id`.
+- Only allow records with a stored `file_path`.
+- Resolve the stored path and verify it is under the configured upload root before returning.
+- Verify the resolved path exists before returning.
+- Return `FileResponse` or equivalent streaming response.
+- Generate the download filename from the sanitized uploaded filename when available.
+- Fall back to `document_type + extension` only when the uploaded filename is empty or unsafe.
+- Keep local filesystem paths server-side only.
+
+Suggested service method:
+
+```python
+def document_download(self, *, case_id: str, document_id: str) -> DocumentDownload:
+    ...
+```
+
+`DocumentDownload` should be a small typed value containing:
+
+```text
+path
+filename
+media_type
+```
+
+Do not add broad file browsing or arbitrary path download behavior.
+
+- [ ] **Step 3: Add frontend API methods**
+
+Modify `web/src/api/client.ts`.
+
+Add:
+
+```ts
+listDocuments(caseId: string): Promise<UploadedDocumentResponse[]>
+documentDownloadUrl(caseId: string, documentId: string): string
+```
+
+Requirements:
+
+- `listDocuments` calls `GET /cases/{caseId}/documents`.
+- `documentDownloadUrl` returns a URL suitable for an anchor/button download action.
+- Do not fetch and manually create a Blob unless required by browser behavior. A direct `href` to the API endpoint is simpler and closer to normal banking document download behavior.
+- Keep the API boundary typed.
+
+Update `web/src/api/client.test.ts`:
+
+- Assert `listDocuments` calls `/api/cases/case-1/documents`.
+- Assert `documentDownloadUrl("case-1", "doc-1")` returns `/api/cases/case-1/documents/doc-1/download`.
+
+- [ ] **Step 4: Carry uploaded document metadata into the Officer View**
+
+Use the actual uploaded document list when available.
+
+Preferred data flow:
+
+```text
+Document upload response
+→ workspace state stores uploaded documents
+→ OfficerReviewPanel receives documents
+→ SubmittedDocumentList renders document rows
+→ download action points to documentDownloadUrl(case_id, document_id)
+```
+
+If the current workspace state does not retain uploaded documents after upload, add a small state slice in `useDemoWorkspace`.
+
+Do not derive document rows from `file_path`.
+
+Display name rules:
+
+- Prefer `UploadedDocumentResponse.filename`, which should contain the sanitized actual uploaded filename.
+- If `filename` is missing, fall back to the type-based filename below.
+
+```text
+passport              → 여권 / passport.pdf
+visa                  → 비자 / visa.pdf
+admission_letter      → 입학허가서 / admission_letter.pdf
+tuition_invoice       → 등록금 고지서 / tuition_invoice.pdf
+residence_proof       → 거주증빙 / residence_proof.pdf
+arc                   → 외국인등록증 / arc.pdf
+```
+
+Status rules:
+
+- Normal uploaded documents: `파싱 완료`
+- Documents tied to the current review concern, such as `residence_proof` during onboarding: `검토 대상`
+- ARC conversion screen can show `비교 완료` if the UI already uses that copy elsewhere; otherwise keep `파싱 완료`.
+
+- [ ] **Step 5: Render the submitted document card**
+
+Modify `web/src/components/OfficerReviewPanel.tsx`.
+
+Add a focused submitted document section in the Decision Lane:
+
+```text
+제출 문서
+document rows...
+```
+
+Suggested component boundary:
+
+```tsx
+function SubmittedDocumentList(...) { ... }
+```
+
+Render each row with:
+
+- Status badge
+- Business document label
+- Generated file name
+- Compact download control
+
+Accessibility:
+
+- Download control should have a clear label such as `여권 원본 다운로드`.
+- If using an icon-only button/link, include both a hover tooltip and `aria-label`.
+- If no uploaded documents exist, render a compact empty state: `업로드된 원본 문서가 없습니다.`
+
+Copy constraints:
+
+- Do not show `demo`, `mock`, `file_path`, `raw`, or local storage path text.
+- Do not say the documents are “approved” by the agent.
+- Keep the download section subordinate to the decision summary.
+
+- [ ] **Step 6: Style the document card**
+
+Modify `web/src/components/officerReviewConsole.css`.
+
+Suggested classes:
+
+```css
+.submitted-document-card
+.submitted-document-list
+.submitted-document-row
+.submitted-document-main
+.submitted-document-status
+.submitted-document-name
+.submitted-document-filename
+.submitted-document-download
+```
+
+Design requirements:
+
+- Match the existing Officer Review Console tone.
+- Keep border radius 8px or less.
+- Use white surface, light border, compact rows.
+- Use JB blue only for the download affordance.
+- Use green for `파싱 완료`, amber for `검토 대상`.
+- Avoid nested decorative card styling.
+- Preserve responsive behavior in the existing 2-column console.
+
+- [ ] **Step 7: Add frontend tests**
+
+Update `web/src/components/OfficerReviewPanel.test.tsx`.
+
+Test requirements:
+
+- Officer View renders `제출 문서`.
+- Onboarding review renders the expected document labels:
+  - `여권`
+  - `비자`
+  - `입학허가서`
+  - `등록금 고지서`
+  - `거주증빙`
+- Each document has a download action.
+- Download href points to `/api/cases/{case_id}/documents/{document_id}/download` or the configured API base.
+- The UI does not render `storage/uploads` or `file_path`.
+
+If `OfficerReviewPanel` needs new props, update existing tests with realistic document fixtures.
+
+- [ ] **Step 8: Verification**
+
+Run backend tests:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent
+python -m pytest tests/test_api_backend.py
+```
+
+Run frontend tests and build:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+Manual browser verification:
+
+```text
+문서 업로드 후 온보딩 담당자 화면에 진입한다.
+왼쪽 Decision Lane 하단에 제출 문서 카드가 보인다.
+여권, 비자, 입학허가서, 등록금 고지서, 거주증빙 row가 보인다.
+거주증빙은 검토 대상처럼 보인다.
+각 row의 원본 다운로드 버튼을 누르면 실제 업로드한 파일이 다운로드된다.
+화면 어디에도 storage/uploads, file_path, Raw Event가 보이지 않는다.
+승인 / 보완 요청 / 거절 버튼은 기존 위치와 의미를 유지한다.
+desktop demo view에서 overflow와 console error가 없다.
+mobile 제출 문서 카드 개선은 이번 범위에서 제외한다.
+```
+
+- [ ] **Step 9: Commit**
+
+```powershell
+git add src/arc_bridge_agent web/src tests/test_api_backend.py docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: add officer document downloads"
 ```
 
 ## Self-Review Checklist
