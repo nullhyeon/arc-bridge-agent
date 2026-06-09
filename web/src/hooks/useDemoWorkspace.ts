@@ -8,6 +8,7 @@ import type {
   CaseDetailResponse,
   GateResponse,
   PlaybookId,
+  UploadedDocumentResponse,
   WorkflowRunResponse,
 } from '../api/types';
 import { stageFromSnapshot, type JourneyStage } from '../domain/journey';
@@ -20,8 +21,10 @@ type DemoApi = Pick<
   ArcBridgeApi,
   | 'createCase'
   | 'uploadDocumentBatch'
+  | 'documentDownloadUrl'
   | 'runCase'
   | 'getCase'
+  | 'listDocuments'
   | 'listGates'
   | 'listAuditEvents'
   | 'createLimitedAccount'
@@ -53,6 +56,7 @@ export function useDemoWorkspace(
   const [currentGate, setCurrentGate] = useState<GateResponse>();
   const [account, setAccount] = useState<BankingAccountResponse>();
   const [transactions, setTransactions] = useState<BankingTransactionResponse[]>([]);
+  const [documents, setDocuments] = useState<UploadedDocumentResponse[]>([]);
   const [gates, setGates] = useState<GateResponse[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEventResponse[]>([]);
   const [isBusy, setIsBusy] = useState(false);
@@ -94,7 +98,11 @@ export function useDemoWorkspace(
     setIsBusy(true);
     setProgressLabel('Parsing documents');
     try {
-      await waitAtLeast(api.uploadDocumentBatch(caseDetail.case_id, inputs), progressDurations.parseMs);
+      const upload = await waitAtLeast(
+        api.uploadDocumentBatch(caseDetail.case_id, inputs),
+        progressDurations.parseMs,
+      );
+      setDocuments(upload.documents);
       setProgressLabel('Running agent');
       const run = await waitAtLeast(api.runCase(caseDetail.case_id), progressDurations.agentMs);
       await refreshCase(caseDetail.case_id);
@@ -110,7 +118,8 @@ export function useDemoWorkspace(
     setIsBusy(true);
     setProgressLabel('ARC 파싱 중');
     try {
-      await api.uploadDocumentBatch(caseDetail.case_id, [input]);
+      const upload = await api.uploadDocumentBatch(caseDetail.case_id, [input]);
+      setDocuments((currentDocuments) => mergeDocuments(currentDocuments, upload.documents));
       setProgressLabel('전환 심사 Agent 실행 중');
       const run = await api.runCase(caseDetail.case_id);
       await refreshCase(caseDetail.case_id);
@@ -123,14 +132,16 @@ export function useDemoWorkspace(
 
   async function refreshCase(caseId = caseDetail?.case_id) {
     if (!caseId) return;
-    const [detail, nextGates, events] = await Promise.all([
+    const [detail, nextGates, events, nextDocuments] = await Promise.all([
       api.getCase(caseId),
       api.listGates(caseId),
       api.listAuditEvents(caseId),
+      api.listDocuments(caseId),
     ]);
     setCaseDetail(detail);
     setGates(nextGates);
     setAuditEvents(events);
+    setDocuments(nextDocuments);
     setCurrentGate(nextGates.find((gate) => gate.status.toLowerCase() === 'pending'));
   }
 
@@ -220,6 +231,7 @@ export function useDemoWorkspace(
     account,
     setAccount,
     transactions,
+    documents,
     setTransactions,
     gates,
     auditEvents,
@@ -241,6 +253,17 @@ export function useDemoWorkspace(
     openTransferReview,
     api,
   };
+}
+
+function mergeDocuments(
+  currentDocuments: readonly UploadedDocumentResponse[],
+  incomingDocuments: readonly UploadedDocumentResponse[],
+): UploadedDocumentResponse[] {
+  const incomingIds = new Set(incomingDocuments.map((document) => document.document_id));
+  return [
+    ...currentDocuments.filter((document) => !incomingIds.has(document.document_id)),
+    ...incomingDocuments,
+  ];
 }
 
 function isGateResponse(value: unknown): value is GateResponse {

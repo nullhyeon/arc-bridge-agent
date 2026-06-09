@@ -9,6 +9,7 @@ import type {
   DocumentType,
   GateResponse,
   PlaybookId,
+  UploadedDocumentResponse,
   WorkflowRunResponse,
 } from './types';
 
@@ -107,6 +108,14 @@ export class ArcBridgeApi {
       method: 'POST',
       body: formData,
     });
+  }
+
+  listDocuments(caseId: string): Promise<UploadedDocumentResponse[]> {
+    return this.getJson(`/cases/${caseId}/documents`);
+  }
+
+  documentDownloadUrl(caseId: string, documentId: string): string {
+    return `${this.baseUrl}/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/download`;
   }
 
   createLimitedAccount(caseId: string): Promise<BankingAccountResponse> {

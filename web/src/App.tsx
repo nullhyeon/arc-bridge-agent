@@ -76,7 +76,13 @@ export default function App() {
       <div className="workspace-grid">
         <section className="main-workspace">
           {workspace.currentGate ? (
-            <OfficerReviewPanel gate={workspace.currentGate} onApprove={approveCurrentGate} isBusy={isBusy} />
+            <OfficerReviewPanel
+              gate={workspace.currentGate}
+              documents={workspace.documents}
+              documentDownloadUrl={(document) => workspace.api.documentDownloadUrl(document.case_id, document.document_id)}
+              onApprove={approveCurrentGate}
+              isBusy={isBusy}
+            />
           ) : !workspace.caseDetail ? (
             <CaseSetupPanel
               playbookId={workspace.playbookId}

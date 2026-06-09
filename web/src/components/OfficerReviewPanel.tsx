@@ -1,19 +1,24 @@
 import { AlertTriangle, CheckCircle2, FileSearch, ShieldCheck, XCircle } from 'lucide-react';
-import type { GateResponse } from '../api/types';
+import type { GateResponse, UploadedDocumentResponse } from '../api/types';
 import {
   getDemoReviewPacket,
   type ReviewPacketChainStep,
   type ReviewPacketFinding,
 } from '../domain/reviewPackets';
 import { StatusBadge } from './StatusBadge';
+import { SubmittedDocumentList } from './SubmittedDocumentList';
 import './officerReviewConsole.css';
 
 export function OfficerReviewPanel({
   gate,
+  documents,
+  documentDownloadUrl,
   onApprove,
   isBusy,
 }: {
   gate: GateResponse;
+  documents: readonly UploadedDocumentResponse[];
+  documentDownloadUrl: (document: UploadedDocumentResponse) => string;
   onApprove: () => void;
   isBusy: boolean;
 }) {
@@ -77,6 +82,12 @@ export function OfficerReviewPanel({
               ))}
             </div>
           </section>
+
+          <SubmittedDocumentList
+            gateType={gate.gate_type}
+            documents={documents}
+            documentDownloadUrl={documentDownloadUrl}
+          />
 
           <div className="review-actions">
             <button className="primary-button" disabled={isBusy} type="button" onClick={onApprove}>

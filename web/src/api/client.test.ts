@@ -52,6 +52,31 @@ describe('ArcBridgeApi', () => {
     expect(init.body).toBeInstanceOf(FormData);
   });
 
+  it('lists documents and builds direct document download urls', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          case_id: 'case-1',
+          document_id: 'doc-passport',
+          document_type: 'passport',
+          source_type: 'uploaded_file',
+        },
+      ],
+    });
+    const api = new ArcBridgeApi('/api', fetchMock as unknown as typeof fetch);
+
+    await api.listDocuments('case-1');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/cases/case-1/documents',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(api.documentDownloadUrl('case-1', 'doc-passport')).toBe(
+      '/api/cases/case-1/documents/doc-passport/download',
+    );
+  });
+
   it('submits officer decisions in interactive mode', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { GateResponse, GateType } from '../api/types';
+import type { GateResponse, GateType, UploadedDocumentResponse } from '../api/types';
 import { OfficerReviewPanel } from './OfficerReviewPanel';
 
 const gateTypes: GateType[] = [
@@ -13,7 +13,13 @@ describe('OfficerReviewPanel', () => {
   it('renders the review console sections for every officer gate', () => {
     for (const gateType of gateTypes) {
       const { unmount } = render(
-        <OfficerReviewPanel gate={makeGate(gateType)} isBusy={false} onApprove={vi.fn()} />,
+        <OfficerReviewPanel
+          gate={makeGate(gateType)}
+          documents={sampleDocuments}
+          documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
+          isBusy={false}
+          onApprove={vi.fn()}
+        />,
       );
 
       expect(screen.getByText('문서·거래 확인')).toBeInTheDocument();
@@ -39,6 +45,8 @@ describe('OfficerReviewPanel', () => {
     render(
       <OfficerReviewPanel
         gate={makeGate('transaction_exception_review')}
+        documents={sampleDocuments}
+        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
         isBusy={false}
         onApprove={vi.fn()}
       />,
@@ -51,6 +59,71 @@ describe('OfficerReviewPanel', () => {
     expect(screen.getByText('LIMIT_EXCEEDED')).toBeInTheDocument();
     expect(screen.getByText('PAYEE_MISMATCH')).toBeInTheDocument();
     expect(screen.getByText('MISSING_REQUIRED_EVIDENCE')).toBeInTheDocument();
+  });
+
+  it('renders submitted document download actions without exposing storage paths', () => {
+    render(
+      <OfficerReviewPanel
+        gate={makeGate('onboarding_officer_decision')}
+        documents={sampleDocuments}
+        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
+        isBusy={false}
+        onApprove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('제출 문서')).toBeInTheDocument();
+    expect(screen.getByText('여권')).toBeInTheDocument();
+    expect(screen.getByText('비자')).toBeInTheDocument();
+    expect(screen.getByText('입학허가서')).toBeInTheDocument();
+    expect(screen.getByText('등록금 고지서')).toBeInTheDocument();
+    expect(screen.getByText('거주증빙')).toBeInTheDocument();
+    expect(screen.getAllByText('파싱 완료')).toHaveLength(4);
+    expect(screen.getByText('검토 대상')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
+      'href',
+      '/api/cases/case-1/documents/doc-passport/download',
+    );
+    expect(screen.getByText('customer-passport-upload.pdf')).toBeInTheDocument();
+    expect(screen.queryByText('passport.pdf')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
+      'download',
+      'customer-passport-upload.pdf',
+    );
+    expect(screen.getByRole('link', { name: '거주증빙 원본 다운로드' })).toHaveAttribute(
+      'title',
+      '거주증빙 원본 다운로드',
+    );
+    expect(screen.queryByText(/storage\/uploads/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/file_path/)).not.toBeInTheDocument();
+  });
+
+  it('uses a document type filename fallback when the uploaded filename is missing', () => {
+    const documents: readonly UploadedDocumentResponse[] = [
+      {
+        case_id: 'case-1',
+        document_id: 'doc-passport',
+        document_type: 'passport',
+        source_type: 'uploaded_file',
+        filename: null,
+      },
+    ];
+
+    render(
+      <OfficerReviewPanel
+        gate={makeGate('onboarding_officer_decision')}
+        documents={documents}
+        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
+        isBusy={false}
+        onApprove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('passport.pdf')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
+      'download',
+      'passport.pdf',
+    );
   });
 });
 
@@ -66,3 +139,41 @@ function makeGate(gateType: GateType): GateResponse {
     created_at: '2026-06-09T00:00:00Z',
   };
 }
+
+const sampleDocuments: readonly UploadedDocumentResponse[] = [
+  {
+    case_id: 'case-1',
+    document_id: 'doc-passport',
+    document_type: 'passport',
+    source_type: 'uploaded_file',
+    filename: 'customer-passport-upload.pdf',
+  },
+  {
+    case_id: 'case-1',
+    document_id: 'doc-visa',
+    document_type: 'visa',
+    source_type: 'uploaded_file',
+    filename: 'customer-visa-upload.pdf',
+  },
+  {
+    case_id: 'case-1',
+    document_id: 'doc-admission',
+    document_type: 'admission_letter',
+    source_type: 'uploaded_file',
+    filename: 'customer-admission-upload.pdf',
+  },
+  {
+    case_id: 'case-1',
+    document_id: 'doc-tuition',
+    document_type: 'tuition_invoice',
+    source_type: 'uploaded_file',
+    filename: 'customer-tuition-upload.pdf',
+  },
+  {
+    case_id: 'case-1',
+    document_id: 'doc-residence',
+    document_type: 'residence_proof',
+    source_type: 'uploaded_file',
+    filename: 'customer-residence-upload.pdf',
+  },
+];

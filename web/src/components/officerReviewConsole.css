@@ -184,6 +184,104 @@
   font-weight: 800;
 }
 
+.submitted-document-card {
+  gap: 12px;
+}
+
+.submitted-document-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.submitted-document-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 9px 10px;
+}
+
+.submitted-document-main {
+  display: grid;
+  grid-template-columns: auto minmax(84px, 0.7fr) minmax(96px, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.submitted-document-status {
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.submitted-document-status--parsed {
+  background: var(--jb-success-bg);
+  color: var(--jb-success);
+}
+
+.submitted-document-status--review {
+  background: var(--jb-review-bg);
+  color: var(--jb-review);
+}
+
+.submitted-document-name {
+  overflow: hidden;
+  color: var(--jb-navy);
+  font-size: 13px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.submitted-document-filename {
+  overflow: hidden;
+  color: var(--jb-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.submitted-document-download {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  border: 1px solid rgba(0, 105, 180, 0.28);
+  border-radius: 8px;
+  color: var(--jb-blue);
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.submitted-document-download:hover {
+  background: var(--jb-blue-soft);
+}
+
+.submitted-document-empty {
+  margin: 0;
+  color: var(--jb-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .officer-panel .review-actions {
   margin-top: 0;
   padding-top: 2px;
@@ -273,5 +371,14 @@
 
   .review-decision-lane {
     padding: 14px;
+  }
+
+  .submitted-document-row,
+  .submitted-document-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .submitted-document-download {
+    justify-self: start;
   }
 }

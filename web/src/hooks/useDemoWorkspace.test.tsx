@@ -4,6 +4,12 @@ import { useDemoWorkspace } from './useDemoWorkspace';
 
 describe('useDemoWorkspace', () => {
   it('creates a case and reaches onboarding review after document upload and run', async () => {
+    const uploadedPassport = {
+      case_id: 'case-1',
+      document_id: 'doc-passport',
+      document_type: 'passport',
+      source_type: 'uploaded_file',
+    };
     const api = {
       createCase: vi.fn().mockResolvedValue({
         case_id: 'case-1',
@@ -11,7 +17,7 @@ describe('useDemoWorkspace', () => {
         run_status: 'created',
         onboarding_status: 'CASE_CREATED',
       }),
-      uploadDocumentBatch: vi.fn().mockResolvedValue({ case_id: 'case-1', documents: [] }),
+      uploadDocumentBatch: vi.fn().mockResolvedValue({ case_id: 'case-1', documents: [uploadedPassport] }),
       runCase: vi.fn().mockResolvedValue({
         case_id: 'case-1',
         playbook_id: 'student',
@@ -37,6 +43,7 @@ describe('useDemoWorkspace', () => {
       }),
       listGates: vi.fn().mockResolvedValue([]),
       listAuditEvents: vi.fn().mockResolvedValue([]),
+      listDocuments: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([uploadedPassport]),
       createLimitedAccount: vi.fn(),
       submitGateDecision: vi.fn(),
       getAccount: vi.fn(),
@@ -59,6 +66,7 @@ describe('useDemoWorkspace', () => {
 
     expect(result.current.currentGate?.gate_type).toBe('onboarding_officer_decision');
     expect(result.current.activeStage).toBe('onboarding_review');
+    expect(result.current.documents).toEqual([uploadedPassport]);
   });
 
   it('runs banking presets and surfaces a risky transfer review gate', async () => {
@@ -69,6 +77,7 @@ describe('useDemoWorkspace', () => {
       getCase: vi.fn(),
       listGates: vi.fn(),
       listAuditEvents: vi.fn(),
+      listDocuments: vi.fn().mockResolvedValue([]),
       createLimitedAccount: vi.fn(),
       submitGateDecision: vi.fn(),
       getAccount: vi.fn().mockResolvedValue({
@@ -165,6 +174,7 @@ describe('useDemoWorkspace', () => {
       getCase: vi.fn(),
       listGates: vi.fn(),
       listAuditEvents: vi.fn(),
+      listDocuments: vi.fn().mockResolvedValue([]),
       createLimitedAccount: vi.fn(),
       submitGateDecision: vi.fn(),
       getAccount: vi.fn().mockResolvedValue({
@@ -244,6 +254,7 @@ describe('useDemoWorkspace', () => {
       getCase: vi.fn(),
       listGates: vi.fn(),
       listAuditEvents: vi.fn(),
+      listDocuments: vi.fn().mockResolvedValue([]),
       createLimitedAccount: vi.fn(),
       submitGateDecision: vi.fn(),
       getAccount: vi.fn().mockResolvedValue({
@@ -343,6 +354,7 @@ describe('useDemoWorkspace', () => {
       }),
       listGates: vi.fn().mockResolvedValue([]),
       listAuditEvents: vi.fn().mockResolvedValue([]),
+      listDocuments: vi.fn().mockResolvedValue([]),
       createLimitedAccount: vi.fn(),
       submitGateDecision: vi.fn(),
       getAccount: vi.fn(),

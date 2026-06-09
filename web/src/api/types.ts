@@ -45,7 +45,7 @@ export interface UploadedDocumentResponse {
   document_id: string;
   document_type: DocumentType;
   source_type: string;
-  file_path?: string | null;
+  filename?: string | null;
   file_hash?: string | null;
   parsed_document?: Record<string, unknown>;
 }
