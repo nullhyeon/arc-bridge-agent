@@ -52,15 +52,15 @@ export function DocumentChecklistUpload({
       </div>
       <ProgressList
         items={[
-          { id: 'upload', label: 'Upload files', status: ready ? 'done' : 'pending' },
+          { id: 'upload', label: '파일 업로드', status: ready ? 'done' : 'pending' },
           {
             id: 'parse',
-            label: 'Parse Documents',
+            label: '문서 파싱',
             status: isBusy && progressLabel.includes('Parsing') ? 'running' : 'pending',
           },
           {
             id: 'agent',
-            label: 'Run Agent',
+            label: 'Agent 실행',
             status: isBusy && progressLabel.includes('agent') ? 'running' : 'pending',
           },
         ]}

@@ -3314,6 +3314,176 @@ git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
 git commit -m "feat: enrich officer review packets"
 ```
 
+---
+
+### Task 14: 문서 파싱 및 Agent 실행 Progress Meter
+
+**목적:**
+
+현재 문서 업로드 화면은 `파일 업로드`, `문서 파싱`, `Agent 실행` 흐름을 작은 원형 상태 표시로만 보여준다. 동작 방향은 맞지만, 데모에서는 문서 파싱과 Agent 실행이 서로 다른 런타임 프로세스라는 점이 충분히 드러나지 않는다.
+
+승인된 **A안: Sequential Process Meters** 디자인을 사용한다.
+
+```text
+문서 파싱 진행
+-> 문서 파싱 완료
+-> Agent 실행 진행
+-> 담당자 검토 패킷 표시
+```
+
+이 작업은 새로운 backend progress 시스템을 만드는 것이 아니다. 이번 데모 구현에서는 기존 frontend 상태(`ready`, `isBusy`, `progressLabel`)를 사용해 더 큰 process meter를 표시한다. FastAPI, SQLite, LlamaParse 연동, agent graph 동작은 변경하지 않는다.
+
+**파일:**
+
+- 수정: `web/src/components/ProgressList.tsx`
+- 필요 시 수정: `web/src/components/DocumentChecklistUpload.tsx`
+- 수정: `web/src/styles.css`
+- 테스트: `web/src/components/ProgressList.test.tsx`
+
+- [ ] **Step 1: ProgressList 컴포넌트 테스트 추가**
+
+`web/src/components/ProgressList.test.tsx`를 생성한다.
+
+테스트에서 확인할 것:
+
+- `ProgressList`가 작은 inline label만 렌더링하지 않고, 눈에 띄는 process 영역을 렌더링한다.
+- `문서 파싱`은 독립 progress meter를 가진다.
+- `Agent 실행`은 독립 progress meter를 가진다.
+- 문서 파싱 중에는 Agent 실행이 대기 상태로 보인다.
+- Agent 실행 중에는 문서 파싱이 완료 상태이고 Agent 실행이 진행 중으로 보인다.
+
+- [ ] **Step 2: ProgressList를 sequential process meter로 재설계**
+
+`web/src/components/ProgressList.tsx`를 수정한다.
+
+가능하면 기존 `ProgressItem` API는 유지한다.
+
+```ts
+export interface ProgressItem {
+  id: string;
+  label: string;
+  status: 'pending' | 'running' | 'done';
+}
+```
+
+다음 구조의 큰 패널을 렌더링한다.
+
+```text
+문서 런타임
+문서 파싱 및 Agent 실행
+
+[문서 파싱]
+LlamaParse
+progress bar
+상태 문구
+
+[Agent 실행]
+Agent Graph
+progress bar
+상태 문구
+```
+
+`파일 업로드`는 compact readiness chip 또는 작은 완료 prerequisite으로 보여도 된다. 단, 시각적 강조는 `문서 파싱`과 `Agent 실행`의 개별 progress meter에 둔다.
+
+권장 demo 상태 매핑:
+
+```text
+ready=false:
+  문서 파싱: 0%, 필수 파일 업로드 대기 중
+  Agent 실행: 0%, 실행 대기
+
+ready=true and isBusy=false:
+  문서 파싱: 0%, 실행 준비 완료
+  Agent 실행: 0%, 실행 대기
+
+progressLabel includes "Parsing":
+  문서 파싱: running animation 또는 demo 65%
+  Agent 실행: 0%, 문서 파싱 완료 후 실행 대기
+
+progressLabel includes "agent" or "Agent":
+  문서 파싱: 100%, 파싱 완료
+  Agent 실행: running animation 또는 demo 70%
+```
+
+정확한 percentage가 backend에서 제공되지 않으면, 실행 중에는 animated striped bar 또는 고정 demo percentage를 사용한다. backend가 세부 진행률을 제공하는 것처럼 오해되게 만들지 않는다.
+
+- [ ] **Step 3: 순차 실행 흐름을 명확하게 표현**
+
+UI에서 다음이 분명해야 한다.
+
+- 문서 파싱이 Agent 실행보다 먼저 진행된다.
+- Agent 실행은 문서 파싱이 끝날 때까지 대기한다.
+- Agent 실행 결과는 담당자 검토 패킷 gate로 이어진다.
+
+사용 문구 예시:
+
+```text
+문서에서 구조화 필드를 추출하는 중
+문서 파싱 완료 후 실행 대기
+Rule, Policy RAG, Human Gate 점검 실행 중
+담당자 검토 패킷 준비 완료
+```
+
+- [ ] **Step 4: JB Bank 화면 톤에 맞는 스타일 추가**
+
+`web/src/styles.css`를 수정한다.
+
+디자인 요구사항:
+
+- 기존 JB Bank workspace theme와 맞춘다.
+- border radius는 8px 이하로 유지한다.
+- process 영역은 기존 작은 원형 표시보다 훨씬 크게 보여야 한다.
+- desktop에서는 두 meter를 stacked layout으로 보여 순차 흐름이 분명해야 한다.
+- mobile에서도 같은 stacked layout이 읽기 쉬워야 한다.
+- progress bar, label, CTA button이 overflow 되면 안 된다.
+- 어두운 developer console처럼 보이지 않게 하고, 은행 내부 workflow 화면처럼 보여야 한다.
+
+권장 class:
+
+```css
+.progress-panel
+.progress-panel-header
+.progress-process-list
+.progress-process
+.progress-process--running
+.progress-process--done
+.progress-process--pending
+.progress-meter
+.progress-meter-fill
+.progress-meter-fill--running
+.progress-prerequisite
+```
+
+- [ ] **Step 5: 검증**
+
+실행:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+이후 `http://127.0.0.1:5173`에서 확인:
+
+```text
+문서 업로드 화면이 문서 파싱과 Agent 실행을 작은 원형 표시로만 보여주지 않는다.
+문서 파싱에 큰 progress bar가 있다.
+Agent 실행에 별도 큰 progress bar가 있다.
+문서 파싱 중에는 Agent 실행이 대기 상태로 보인다.
+Agent 실행 중에는 문서 파싱이 완료 상태로 보인다.
+업로드 후 Agent 실행 버튼은 계속 동작한다.
+console error가 없다.
+desktop/mobile에서 텍스트 overflow가 없다.
+```
+
+- [ ] **Step 6: Commit**
+
+```powershell
+git add web/src docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: enlarge document runtime progress"
+```
+
 ## Self-Review Checklist
 
 - Every design requirement in `docs/jb-bank-agent-web-ui-design.md` maps to a task in this plan.
