@@ -104,7 +104,7 @@ describe('BankingPanel', () => {
     const dialog = screen.getByRole('dialog', { name: '송금하기' });
     await user.selectOptions(within(dialog).getByLabelText('은행 선택'), '전북은행');
     await user.type(within(dialog).getByLabelText('계좌번호'), '110123456789');
-    await user.type(within(dialog).getByLabelText('받는 분 이름'), 'Kim Minho');
+    await user.type(within(dialog).getByLabelText('받는 분 이름'), 'Park Jisoo');
     await user.type(within(dialog).getByLabelText('보낼 금액'), '8000000');
     await user.click(within(dialog).getByRole('radio', { name: '보증금' }));
     await user.type(within(dialog).getByLabelText('내 통장 표시'), '보증금');
@@ -112,7 +112,7 @@ describe('BankingPanel', () => {
     await user.click(within(dialog).getByRole('button', { name: '다음' }));
 
     expect(within(dialog).getByText('송금 정보 확인')).toBeInTheDocument();
-    expect(within(dialog).getByText('Kim Minho')).toBeInTheDocument();
+    expect(within(dialog).getByText('Park Jisoo')).toBeInTheDocument();
     expect(within(dialog).getByText('8,000,000 KRW')).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(/Agent|RAG|Rule|Human Gate|위험 탐지|사전심사/);
 
@@ -122,7 +122,7 @@ describe('BankingPanel', () => {
       amount: 8_000_000,
       bankName: '전북은행',
       accountNumber: '110123456789',
-      payeeName: 'Kim Minho',
+      payeeName: 'Park Jisoo',
       purposeId: 'housing_deposit',
       senderMemo: '보증금',
       receiverMemo: 'WEI ZHANG',

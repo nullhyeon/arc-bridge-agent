@@ -1,10 +1,10 @@
 import type { DemoReviewPacket } from './reviewPackets';
 
 export const arcConversionReviewPacket = {
-  title: '일반계좌 전환 Review Packet',
-  badge: 'Standard Account Candidate',
+  title: '일반계좌 전환 패킷',
+  badge: '전환 승인 검토',
   summary:
-    'ARC 업로드 후 파싱된 외국인등록 정보가 기존 여권, 온보딩 기록, 제한계좌 고객번호와 연결되었습니다. Agent는 일반계좌 전환 후보로 정리했지만 전환 확정은 담당자 승인 이후에만 진행됩니다.',
+    '기존 제한계좌 고객의 일반계좌 전환 후보가 생성되었습니다. ARC 영문명, 생년월일, 기존 온보딩 정보의 동일성 확인이 필요합니다. ARC 원본 확인 전까지 일반계좌 전환은 확정하지 않습니다.',
   chainSteps: [
     {
       label: '문서·거래 확인',
@@ -33,10 +33,11 @@ export const arcConversionReviewPacket = {
     },
   ],
   decisionReasons: [
-    'ARC 원본 문서 유효성과 기존 고객정보 동일성은 담당자 확인 대상입니다.',
-    '일반계좌 전환은 Agent 후보 정리 이후 Human Gate 승인으로만 반영됩니다.',
+    'ARC 원본 확인 필요',
+    'ARC 정보와 기존 고객정보 동일성 확인 필요',
+    '기존 제한계좌 상태 확인 필요',
   ],
-  riskSignals: ['ARC_ORIGINAL_REVIEW'],
+  riskSignals: ['ARC_ORIGINAL_REVIEW', 'IDENTITY_MATCH_REVIEW'],
   facts: [
     {
       label: 'ARC 영문명',

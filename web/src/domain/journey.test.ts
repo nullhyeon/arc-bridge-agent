@@ -101,7 +101,7 @@ describe('demo domain', () => {
       purpose_id: 'housing_deposit',
       amount: 8_000_000,
       currency: 'KRW',
-      counterparty_name: 'Kim Minho',
+      counterparty_name: 'Park Jisoo',
       expected_counterparty_name: 'Park Jisoo',
       status: 'PENDING_REVIEW',
       agent_review_status: 'REVIEW_REQUIRED',
@@ -111,7 +111,7 @@ describe('demo domain', () => {
       sandbox_reason_codes: ['LIMIT_EXCEEDED'],
       event_json: {},
       agent_result_json: {
-        risk_signals: ['limit_exceeded', 'recipient_mismatch'],
+        risk_signals: ['limit_exceeded', 'lessor_account_unverified'],
         policy_assessment: {
           summary: 'Officer review required.',
           policy_ref_ids: ['settlement_transaction_review_policy#TX-007'],

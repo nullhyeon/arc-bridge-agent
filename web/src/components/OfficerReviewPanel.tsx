@@ -1,10 +1,30 @@
-import { AlertTriangle, CheckCircle2, FileSearch, ShieldCheck, XCircle } from 'lucide-react';
-import type { GateResponse, UploadedDocumentResponse } from '../api/types';
 import {
-  getDemoReviewPacket,
-  type ReviewPacketChainStep,
-  type ReviewPacketFinding,
-} from '../domain/reviewPackets';
+  BadgeDollarSign,
+  Bell,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  Inbox,
+  Landmark,
+  Search,
+  Settings,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { GateResponse, UploadedDocumentResponse } from '../api/types';
+import { getDemoReviewPacket } from '../domain/reviewPackets';
+import {
+  buildEvidenceRows,
+  type OfficerItemIcon,
+  type OfficerKeyItem,
+  getOfficerReviewCopy,
+  reviewStatusLabel,
+} from './officerReviewPresentation';
+import { OfficerReviewActions } from './OfficerReviewActions';
+import { OfficerReviewDetails } from './OfficerReviewDetails';
 import { StatusBadge } from './StatusBadge';
 import { SubmittedDocumentList } from './SubmittedDocumentList';
 import './officerReviewConsole.css';
@@ -23,62 +43,55 @@ export function OfficerReviewPanel({
   isBusy: boolean;
 }) {
   const packet = getDemoReviewPacket(gate.gate_type);
+  const copy = getOfficerReviewCopy(gate.gate_type);
+  const evidenceRows = buildEvidenceRows(packet);
 
   return (
-    <section className="workspace-panel officer-panel">
-      <div className="section-heading section-heading--stacked">
-        <FileSearch size={18} aria-hidden="true" />
-        <div>
-          <p className="eyebrow">Officer View</p>
-          <div className="review-title-row">
-            <h1>{packet.title}</h1>
-            <StatusBadge tone="review" label={packet.badge} />
+    <section className="officer-console">
+      <OfficerSidebar />
+      <main className="officer-console-main">
+        <header className="officer-console-header">
+          <div>
+            <h1>{copy.title}</h1>
+            <p>
+              고객 {copy.customerName} · 업무 ID {copy.workId} · 접수 {copy.receivedAtLabel}
+            </p>
           </div>
-          <span className="review-gate-code">{gate.gate_type}</span>
-        </div>
-      </div>
+          <StatusBadge tone={copy.tone === 'risk' ? 'danger' : 'review'} label={copy.badge} />
+        </header>
 
-      <ol className="review-chain" aria-label="Agent 판단 체인">
-        {packet.chainSteps.map((step, index) => (
-          <li className="review-chain-node" key={step.label}>
-            <article className={`review-chain-step review-chain-step--${step.status}`}>
-              <span>{chainStatusLabel(step.status)}</span>
-              <h2>{step.label}</h2>
-              <p>{step.description}</p>
-            </article>
-            {index < packet.chainSteps.length - 1 && <span className="review-chain-connector" aria-hidden="true" />}
-          </li>
-        ))}
-      </ol>
-
-      <div className="review-console-grid">
-        <aside className="review-decision-lane" aria-label="담당자 결정 영역">
-          <section className="review-decision-brief">
-            <span className="review-tech-label">Rule + Policy RAG + LLM Evidence Reasoning</span>
+        <section className={`officer-summary-card officer-summary-card--${copy.tone}`}>
+          <div className="officer-summary-block">
             <h2>판단 요약</h2>
             <p>{packet.summary}</p>
-          </section>
-
-          <section className="review-decision-section">
-            <div className="review-section-title">
-              <ShieldCheck size={16} aria-hidden="true" />
-              <h2>담당자 검토 사유</h2>
-            </div>
-            <ul className="review-reason-list">
+          </div>
+          <div className="officer-summary-block officer-summary-block--reasons">
+            <h2>담당자 검토 사유</h2>
+            <ul>
               {packet.decisionReasons.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
-          </section>
-
-          <section className="review-decision-section">
-            <div className="review-section-title">
-              <AlertTriangle size={16} aria-hidden="true" />
-              <h2>핵심 위험 신호</h2>
-            </div>
-            <div className="review-risk-pills">
+          </div>
+          <div className="officer-risk-tags">
+            <strong>확인 태그</strong>
+            <div>
               {packet.riskSignals.map((signal) => (
                 <span key={signal}>{signal}</span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <div className="officer-work-grid">
+          <section className="officer-work-card">
+            <div className="review-section-title">
+              <ClipboardList size={18} aria-hidden="true" />
+              <h2>핵심 검토 항목</h2>
+            </div>
+            <div className="officer-key-list">
+              {copy.keyItems.map((item) => (
+                <KeyReviewItem item={item} key={item.label} />
               ))}
             </div>
           </section>
@@ -88,122 +101,89 @@ export function OfficerReviewPanel({
             documents={documents}
             documentDownloadUrl={documentDownloadUrl}
           />
-
-          <div className="review-actions">
-            <button className="primary-button" disabled={isBusy} type="button" onClick={onApprove}>
-              <CheckCircle2 size={17} aria-hidden="true" />
-              승인
-            </button>
-            <button className="secondary-button" disabled={isBusy} type="button">
-              보완 요청
-            </button>
-            <button className="secondary-button secondary-button--danger" disabled={isBusy} type="button">
-              <XCircle size={17} aria-hidden="true" />
-              거절
-            </button>
-          </div>
-        </aside>
-
-        <div className="review-evidence-stack">
-          <section>
-            <div className="review-section-title">
-              <ShieldCheck size={16} aria-hidden="true" />
-              <h2>확인된 사실</h2>
-            </div>
-            <dl className="review-fact-list">
-              {packet.facts.map((fact) => (
-                <div className={`review-fact review-fact--${fact.status}`} key={fact.label}>
-                  <dt>{fact.label}</dt>
-                  <dd>
-                    <strong>{fact.value}</strong>
-                    <span>{fact.detail}</span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <section>
-            <div className="review-section-title">
-              <ShieldCheck size={16} aria-hidden="true" />
-              <h2>문서/거래 비교 결과</h2>
-            </div>
-            <div className="review-findings-grid">
-              {packet.findings.map((finding) => (
-                <article className={`review-finding review-finding--${finding.status}`} key={finding.label}>
-                  <div>
-                    <span className={`review-finding-status review-finding-status--${finding.status}`}>
-                      {findingStatusLabel(finding.status)}
-                    </span>
-                    <h3>{finding.label}</h3>
-                  </div>
-                  <p>{finding.detail}</p>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <div className="review-section-title">
-              <FileSearch size={16} aria-hidden="true" />
-              <h2>RAG 정책 근거</h2>
-            </div>
-            <div className="review-policy-list">
-              {packet.policyRefs.map((policyRef) => (
-                <article className="review-policy-item" key={policyRef.refId}>
-                  <span>{policyRef.refId}</span>
-                  <h3>{policyRef.title}</h3>
-                  <p>{policyRef.excerpt}</p>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <section className="review-agent-note">
-            <div className="review-section-title">
-              <AlertTriangle size={16} aria-hidden="true" />
-              <h2>Agent Explanation</h2>
-            </div>
-            <p>{packet.agentExplanation}</p>
-          </section>
         </div>
-      </div>
+
+        <OfficerReviewDetails
+          evidenceRows={evidenceRows}
+          policyRefs={packet.policyRefs}
+          supportMemo={packet.agentExplanation}
+        />
+      </main>
+      <OfficerReviewActions
+        isBusy={isBusy}
+        onApprove={onApprove}
+        reviewReasons={packet.decisionReasons}
+        title={copy.title}
+      />
     </section>
   );
 }
 
-function chainStatusLabel(status: ReviewPacketChainStep['status']) {
-  switch (status) {
-    case 'pass':
-      return 'PASS';
-    case 'risk':
-      return 'RISK';
-    case 'matched':
-      return 'MATCHED';
-    case 'summary':
-      return 'SUMMARY';
-    case 'pending':
-      return 'PENDING';
-    case 'review':
-      return 'REVIEW';
-    default:
-      return assertNever(status);
-  }
+function OfficerSidebar() {
+  return (
+    <aside className="officer-sidebar" aria-label="담당자 업무 메뉴">
+      <Landmark className="officer-sidebar-logo" size={31} aria-hidden="true" />
+      <nav>
+        <SidebarItem active icon={<ClipboardList size={19} aria-hidden="true" />} label="심사 업무" />
+        <SidebarItem icon={<FileText size={19} aria-hidden="true" />} label="업무 목록" />
+        <SidebarItem icon={<Inbox size={19} aria-hidden="true" />} label="보류함" />
+        <SidebarItem icon={<CheckCircle2 size={19} aria-hidden="true" />} label="완료함" />
+        <SidebarItem icon={<ShieldCheck size={19} aria-hidden="true" />} label="정책 관리" />
+        <SidebarItem icon={<Search size={19} aria-hidden="true" />} label="자료 조회" />
+        <SidebarItem icon={<UserRound size={19} aria-hidden="true" />} label="고객 검색" />
+        <SidebarItem icon={<Bell size={19} aria-hidden="true" />} label="알림" />
+        <SidebarItem icon={<Settings size={19} aria-hidden="true" />} label="설정" />
+      </nav>
+    </aside>
+  );
 }
 
-function findingStatusLabel(status: ReviewPacketFinding['status']) {
-  switch (status) {
-    case 'pass':
-      return 'PASS';
-    case 'risk':
-      return 'RISK';
-    case 'review':
-      return 'REVIEW';
+function SidebarItem({ active = false, icon, label }: { active?: boolean; icon: ReactNode; label: string }) {
+  return (
+    <button className={active ? 'is-active' : undefined} type="button">
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function KeyReviewItem({ item }: { item: OfficerKeyItem }) {
+  return (
+    <article className={`officer-key-item officer-key-item--${item.status}`}>
+      <span className="officer-key-icon">
+        {keyItemIcon(item.icon)}
+      </span>
+      <div>
+        <strong>{item.label}</strong>
+        <span>{item.value}</span>
+        <small>{item.detail}</small>
+      </div>
+      <em>{reviewStatusLabel(item.status)}</em>
+    </article>
+  );
+}
+
+function keyItemIcon(icon: OfficerItemIcon) {
+  switch (icon) {
+    case 'amount':
+      return <BadgeDollarSign size={20} aria-hidden="true" />;
+    case 'bank':
+      return <Building2 size={20} aria-hidden="true" />;
+    case 'calendar':
+      return <CalendarDays size={20} aria-hidden="true" />;
+    case 'document':
+      return <FileText size={20} aria-hidden="true" />;
+    case 'person':
+      return <UserRound size={20} aria-hidden="true" />;
+    case 'shield':
+      return <ShieldCheck size={20} aria-hidden="true" />;
+    case 'school':
+      return <Landmark size={20} aria-hidden="true" />;
     default:
-      return assertNever(status);
+      return assertNever(icon);
   }
 }
 
 function assertNever(value: never): never {
-  throw new Error(`Unhandled review packet status: ${value}`);
+  throw new Error(`Unhandled officer console icon: ${value}`);
 }

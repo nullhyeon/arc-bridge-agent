@@ -10,9 +10,14 @@ export function SubmittedDocumentList({
   documents: readonly UploadedDocumentResponse[];
   documentDownloadUrl: (document: UploadedDocumentResponse) => string;
 }) {
-  const downloadableDocuments = documents
-    .filter((document) => document.source_type === 'uploaded_file')
-    .toSorted((left, right) => documentOrder(left.document_type) - documentOrder(right.document_type));
+  const requiredDocuments = REQUIRED_DOCUMENTS[gateType];
+  const uploadedByType = new Map<DocumentType, UploadedDocumentResponse>();
+
+  for (const document of documents) {
+    if (document.source_type === 'uploaded_file') {
+      uploadedByType.set(document.document_type, document);
+    }
+  }
 
   return (
     <section className="review-decision-section submitted-document-card">
@@ -21,58 +26,73 @@ export function SubmittedDocumentList({
         <h2>제출 문서</h2>
       </div>
 
-      {downloadableDocuments.length > 0 ? (
-        <ul className="submitted-document-list">
-          {downloadableDocuments.map((document) => {
-            const label = DOCUMENT_LABELS[document.document_type];
-            const filename = document.filename || DOCUMENT_FILENAMES[document.document_type];
-            const downloadLabel = `${label} 원본 다운로드`;
-            const status = documentStatus(gateType, document.document_type);
+      <ul className="submitted-document-list">
+        {requiredDocuments.map((slot) => {
+          const document = uploadedByType.get(slot.documentType);
+          const filename = document?.filename ?? DOCUMENT_FILENAMES[slot.documentType];
+          const status = document ? documentStatus(gateType, slot.documentType) : 'missing';
 
-            return (
-              <li className="submitted-document-row" key={document.document_id}>
-                <div className="submitted-document-main">
-                  <span className={`submitted-document-status submitted-document-status--${status}`}>
-                    {documentStatusLabel(status)}
-                  </span>
-                  <span className="submitted-document-name">{label}</span>
-                  <span className="submitted-document-filename">{filename}</span>
-                </div>
-                <a
-                  aria-label={downloadLabel}
-                  className="submitted-document-download"
-                  download={filename}
-                  href={documentDownloadUrl(document)}
-                  title={downloadLabel}
-                >
-                  <Download size={15} aria-hidden="true" />
-                  <span>원본 다운로드</span>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="submitted-document-empty">업로드된 원본 문서가 없습니다.</p>
-      )}
+          return (
+            <li className="submitted-document-row" key={slot.documentType}>
+              <div className="submitted-document-main">
+                <span className={`submitted-document-status submitted-document-status--${status}`}>
+                  {documentStatusLabel(status)}
+                </span>
+                <span className="submitted-document-name">{slot.label}</span>
+                <span className="submitted-document-filename">{document ? filename : slot.missingText}</span>
+              </div>
+              {document ? (
+                <SubmittedDocumentDownload
+                  document={document}
+                  documentDownloadUrl={documentDownloadUrl}
+                  filename={filename}
+                  label={slot.label}
+                />
+              ) : (
+                <span className="submitted-document-missing">원본 대기</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
-type SubmittedDocumentStatus = 'parsed' | 'review';
+function SubmittedDocumentDownload({
+  document,
+  documentDownloadUrl,
+  filename,
+  label,
+}: {
+  document: UploadedDocumentResponse;
+  documentDownloadUrl: (document: UploadedDocumentResponse) => string;
+  filename: string;
+  label: string;
+}) {
+  const downloadLabel = `${label} 원본 다운로드`;
 
-const DOCUMENT_ORDER = [
-  'passport',
-  'visa',
-  'admission_letter',
-  'tuition_invoice',
-  'residence_proof',
-  'employment_contract',
-  'workplace_confirmation',
-  'lease_contract',
-  'landlord_account',
-  'arc',
-] as const satisfies readonly DocumentType[];
+  return (
+    <a
+      aria-label={downloadLabel}
+      className="submitted-document-download"
+      download={filename}
+      href={documentDownloadUrl(document)}
+      title={downloadLabel}
+    >
+      <Download size={15} aria-hidden="true" />
+      <span>원본 다운로드</span>
+    </a>
+  );
+}
+
+type SubmittedDocumentStatus = 'missing' | 'parsed' | 'review';
+
+interface RequiredDocumentSlot {
+  readonly documentType: DocumentType;
+  readonly label: string;
+  readonly missingText: string;
+}
 
 const DOCUMENT_LABELS = {
   passport: '여권',
@@ -100,9 +120,29 @@ const DOCUMENT_FILENAMES = {
   arc: 'arc.pdf',
 } satisfies Record<DocumentType, string>;
 
-function documentOrder(documentType: DocumentType): number {
-  const index = DOCUMENT_ORDER.indexOf(documentType);
-  return index === -1 ? DOCUMENT_ORDER.length : index;
+const REQUIRED_DOCUMENTS = {
+  onboarding_officer_decision: [
+    requiredDocument('passport', '제출 필요'),
+    requiredDocument('visa', '제출 필요'),
+    requiredDocument('admission_letter', '제출 필요'),
+    requiredDocument('tuition_invoice', '제출 필요'),
+    requiredDocument('residence_proof', '원본 확인 필요'),
+  ],
+  transaction_exception_review: [
+    requiredDocument('lease_contract', '보증금 송금 목적 확인 필요'),
+    requiredDocument('landlord_account', '계좌 소유 확인 문서 필요'),
+  ],
+  arc_conversion_decision: [
+    requiredDocument('arc', 'ARC 원본 확인 필요'),
+  ],
+} satisfies Record<GateType, readonly RequiredDocumentSlot[]>;
+
+function requiredDocument(documentType: DocumentType, missingText: string): RequiredDocumentSlot {
+  return {
+    documentType,
+    label: DOCUMENT_LABELS[documentType],
+    missingText,
+  };
 }
 
 function documentStatus(gateType: GateType, documentType: DocumentType): SubmittedDocumentStatus {
@@ -124,6 +164,8 @@ function documentStatusLabel(status: SubmittedDocumentStatus): string {
       return '파싱 완료';
     case 'review':
       return '검토 대상';
+    case 'missing':
+      return '보완 필요';
     default:
       return assertNever(status);
   }

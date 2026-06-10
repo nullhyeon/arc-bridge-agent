@@ -18,7 +18,7 @@ export const bankingPresets = {
     amount: 8_000_000,
     currency: 'KRW',
     purpose_id: 'housing_deposit',
-    payee_name: 'Kim Minho',
+    payee_name: 'Park Jisoo',
     expected_payee_name: 'Park Jisoo',
     evidence_document_types: [],
   } satisfies TransferRequest,

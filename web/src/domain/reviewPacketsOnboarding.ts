@@ -1,10 +1,10 @@
 import type { DemoReviewPacket } from './reviewPackets';
 
 export const onboardingReviewPacket = {
-  title: '온보딩 Review Packet',
-  badge: 'Limited Account Candidate',
+  title: '온보딩 심사 패킷',
+  badge: '담당자 확인 필요',
   summary:
-    '여권, 비자, 입학허가서, 등록금 고지서, 거주 증빙을 파싱한 결과 유학생 제한계좌 발급 후보로 분류되었습니다. 핵심 신원·학교·거래 목적은 일치하지만, 거주 증빙은 정책 근거 후보와 함께 담당자 최종 확인이 필요합니다.',
+    '고객명, 체류 목적, 학교 정보는 제출 문서 간 대체로 일치합니다. D-2 / Student 목적은 유학생 온보딩 목적과 부합합니다. 다만 거주증빙 원본 및 유효성 확인 전까지 제한계좌 발급은 확정하지 않습니다.',
   chainSteps: [
     {
       label: '문서·거래 확인',
@@ -33,10 +33,11 @@ export const onboardingReviewPacket = {
     },
   ],
   decisionReasons: [
-    '비정형 거주 증빙은 정책상 담당자가 원본 유효성을 확인해야 합니다.',
-    '제한계좌 발급은 Agent 후보 정리가 아니라 Human Gate 승인으로만 확정됩니다.',
+    '거주증빙 원본 확인 필요',
+    '기숙사 또는 주소 증빙 유효성 확인 필요',
+    '제한계좌 발급 전 담당자 승인 필요',
   ],
-  riskSignals: ['RESIDENCE_PROOF_REVIEW'],
+  riskSignals: ['RESIDENCE_PROOF_REVIEW', 'MISSING_REQUIRED_EVIDENCE'],
   facts: [
     {
       label: '고객명',

@@ -35,8 +35,9 @@ describe('demo review packets', () => {
     const packet = getDemoReviewPacket('transaction_exception_review');
 
     expect(packet.riskSignals).toContain('LIMIT_EXCEEDED');
-    expect(packet.riskSignals).toContain('PAYEE_MISMATCH');
+    expect(packet.riskSignals).toContain('LESSOR_ACCOUNT_UNVERIFIED');
     expect(packet.riskSignals).toContain('MISSING_REQUIRED_EVIDENCE');
+    expect(packet.riskSignals).not.toContain('PAYEE_MISMATCH');
   });
 
   it('keeps policy evidence separate from final officer decisions', () => {

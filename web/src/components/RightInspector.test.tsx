@@ -16,7 +16,7 @@ describe('RightInspector', () => {
             status: 'review',
             timestamp: '2026-06-08T00:00:00Z',
             detail: {
-              risk_signals: ['limit_exceeded', 'recipient_mismatch'],
+              risk_signals: ['limit_exceeded', 'lessor_account_unverified'],
               policy_assessment: {
                 summary: 'Officer review required.',
                 policy_ref_ids: ['settlement_transaction_review_policy#TX-007'],
@@ -28,7 +28,7 @@ describe('RightInspector', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Risk Signals' })).toBeInTheDocument();
-    expect(screen.getByText('recipient_mismatch')).toBeInTheDocument();
+    expect(screen.getByText('lessor_account_unverified')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Policy Evidence' })).toBeInTheDocument();
     expect(screen.getByText('settlement_transaction_review_policy#TX-007')).toBeInTheDocument();
   });

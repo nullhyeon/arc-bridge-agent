@@ -1,131 +1,136 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { GateResponse, GateType, UploadedDocumentResponse } from '../api/types';
+import type { DocumentType, GateResponse, GateType, UploadedDocumentResponse } from '../api/types';
 import { OfficerReviewPanel } from './OfficerReviewPanel';
 
-const gateTypes: GateType[] = [
+const gateTypes: readonly GateType[] = [
   'onboarding_officer_decision',
   'transaction_exception_review',
   'arc_conversion_decision',
 ];
 
 describe('OfficerReviewPanel', () => {
-  it('renders the review console sections for every officer gate', () => {
+  it('renders the same internal officer console pattern for every gate', () => {
     for (const gateType of gateTypes) {
-      const { unmount } = render(
-        <OfficerReviewPanel
-          gate={makeGate(gateType)}
-          documents={sampleDocuments}
-          documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
-          isBusy={false}
-          onApprove={vi.fn()}
-        />,
-      );
+      const { unmount } = renderPanel(gateType, documentsForGate(gateType));
 
-      expect(screen.getByText('문서·거래 확인')).toBeInTheDocument();
-      expect(screen.getByText('Rule Engine')).toBeInTheDocument();
-      expect(screen.getByText('Policy RAG')).toBeInTheDocument();
-      expect(screen.getByText('LLM Evidence')).toBeInTheDocument();
-      expect(screen.getByText('Human Gate')).toBeInTheDocument();
+      expect(screen.getByText('심사 업무')).toBeInTheDocument();
       expect(screen.getByText('판단 요약')).toBeInTheDocument();
       expect(screen.getByText('담당자 검토 사유')).toBeInTheDocument();
-      expect(screen.getByText('핵심 위험 신호')).toBeInTheDocument();
-      expect(screen.getByText('확인된 사실')).toBeInTheDocument();
-      expect(screen.getByText('문서/거래 비교 결과')).toBeInTheDocument();
-      expect(screen.getByText('RAG 정책 근거')).toBeInTheDocument();
-      expect(screen.getByText('Agent Explanation')).toBeInTheDocument();
-      expect(screen.getByText(gateType)).toBeInTheDocument();
-      expect(screen.queryByText('Raw Event')).not.toBeInTheDocument();
+      expect(screen.getByText('확인 태그')).toBeInTheDocument();
+      expect(screen.getByText('핵심 검토 항목')).toBeInTheDocument();
+      expect(screen.getByText('제출 문서')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /전체 근거 항목/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /정책 근거 후보/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /심사 보조 메모/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '승인' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '보완 요청' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '거절' })).toBeInTheDocument();
+      expect(screen.queryByText('담당자 화면')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('처리 요약')).not.toBeInTheDocument();
+      expect(screen.queryByText('Rule Engine')).not.toBeInTheDocument();
+      expect(screen.queryByText('Policy RAG')).not.toBeInTheDocument();
+      expect(screen.queryByText('LLM Evidence')).not.toBeInTheDocument();
+      expect(screen.queryByText('Human Gate')).not.toBeInTheDocument();
+      expect(screen.queryByText('Review Packet')).not.toBeInTheDocument();
 
       unmount();
     }
   });
 
-  it('shows the transfer gate as a pending pre-execution review packet', () => {
-    render(
-      <OfficerReviewPanel
-        gate={makeGate('transaction_exception_review')}
-        documents={sampleDocuments}
-        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
-        isBusy={false}
-        onApprove={vi.fn()}
-      />,
-    );
+  it('keeps onboarding evidence business-facing with actual uploaded filenames', () => {
+    renderPanel('onboarding_officer_decision', onboardingDocuments);
 
-    expect(screen.getByText('위험 송금 Review Packet')).toBeInTheDocument();
-    expect(screen.getByText('PENDING_REVIEW Transfer')).toBeInTheDocument();
-    expect(screen.getAllByText(/8,000,000 KRW/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/송금은 실행 전 PENDING_REVIEW/)).toBeInTheDocument();
-    expect(screen.getByText('LIMIT_EXCEEDED')).toBeInTheDocument();
-    expect(screen.getByText('PAYEE_MISMATCH')).toBeInTheDocument();
-    expect(screen.getByText('MISSING_REQUIRED_EVIDENCE')).toBeInTheDocument();
-  });
-
-  it('renders submitted document download actions without exposing storage paths', () => {
-    render(
-      <OfficerReviewPanel
-        gate={makeGate('onboarding_officer_decision')}
-        documents={sampleDocuments}
-        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
-        isBusy={false}
-        onApprove={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('제출 문서')).toBeInTheDocument();
-    expect(screen.getByText('여권')).toBeInTheDocument();
-    expect(screen.getByText('비자')).toBeInTheDocument();
-    expect(screen.getByText('입학허가서')).toBeInTheDocument();
-    expect(screen.getByText('등록금 고지서')).toBeInTheDocument();
-    expect(screen.getByText('거주증빙')).toBeInTheDocument();
-    expect(screen.getAllByText('파싱 완료')).toHaveLength(4);
-    expect(screen.getByText('검토 대상')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
-      'href',
-      '/api/cases/case-1/documents/doc-passport/download',
-    );
+    expect(screen.getByText('온보딩 심사 패킷')).toBeInTheDocument();
+    expect(screen.getByText('담당자 확인 필요')).toBeInTheDocument();
+    expect(screen.getByText(/거주증빙 원본 확인 필요/)).toBeInTheDocument();
+    expect(screen.getByText('RESIDENCE_PROOF_REVIEW')).toBeInTheDocument();
     expect(screen.getByText('customer-passport-upload.pdf')).toBeInTheDocument();
-    expect(screen.queryByText('passport.pdf')).not.toBeInTheDocument();
+    expect(screen.getByText('customer-residence-upload.pdf')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
       'download',
       'customer-passport-upload.pdf',
     );
-    expect(screen.getByRole('link', { name: '거주증빙 원본 다운로드' })).toHaveAttribute(
-      'title',
-      '거주증빙 원본 다운로드',
-    );
-    expect(screen.queryByText(/storage\/uploads/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/file_path/)).not.toBeInTheDocument();
+    expect(screen.queryByText('passport.pdf')).not.toBeInTheDocument();
   });
 
-  it('uses a document type filename fallback when the uploaded filename is missing', () => {
-    const documents: readonly UploadedDocumentResponse[] = [
-      {
-        case_id: 'case-1',
-        document_id: 'doc-passport',
-        document_type: 'passport',
-        source_type: 'uploaded_file',
-        filename: null,
-      },
-    ];
+  it('shows the risky transfer as Park Jisoo plus missing lessor account evidence', () => {
+    renderPanel('transaction_exception_review', onboardingDocuments);
 
-    render(
-      <OfficerReviewPanel
-        gate={makeGate('onboarding_officer_decision')}
-        documents={documents}
-        documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
-        isBusy={false}
-        onApprove={vi.fn()}
-      />,
-    );
+    expect(screen.getByText('송금 사전심사 패킷')).toBeInTheDocument();
+    expect(screen.getByText('송금 실행 전 보류')).toBeInTheDocument();
+    expect(screen.getAllByText(/8,000,000 KRW/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Park Jisoo')).toBeInTheDocument();
+    expect(screen.getByText('LESSOR_ACCOUNT_UNVERIFIED')).toBeInTheDocument();
+    expect(screen.getByText('MISSING_REQUIRED_EVIDENCE')).toBeInTheDocument();
+    expect(screen.getByText('임대인 계좌 증빙')).toBeInTheDocument();
+    expect(screen.getAllByText('보완 필요').length).toBeGreaterThan(0);
+    expect(screen.queryByText('PAYEE_MISMATCH')).not.toBeInTheDocument();
+    expect(screen.queryByText('Kim Minho')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '임대차계약서 원본 다운로드' })).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByText('passport.pdf')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '여권 원본 다운로드' })).toHaveAttribute(
+  it('keeps ARC conversion evidence in the same console pattern with the uploaded ARC file', () => {
+    renderPanel('arc_conversion_decision', arcDocuments);
+
+    expect(screen.getByText('일반계좌 전환 패킷')).toBeInTheDocument();
+    expect(screen.getByText('전환 승인 검토')).toBeInTheDocument();
+    expect(screen.getByText(/ARC 원본 확인 필요/)).toBeInTheDocument();
+    expect(screen.getByText('IDENTITY_MATCH_REVIEW')).toBeInTheDocument();
+    expect(screen.getByText('customer-arc-upload.pdf')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '외국인등록증 원본 다운로드' })).toHaveAttribute(
       'download',
-      'passport.pdf',
+      'customer-arc-upload.pdf',
     );
+  });
+
+  it('expands one detail section at a time', async () => {
+    const user = userEvent.setup();
+    renderPanel('transaction_exception_review', onboardingDocuments);
+
+    expect(screen.queryByText('settlement_transaction_review_policy#TX-007')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /정책 근거 후보/ }));
+    expect(screen.getByText('settlement_transaction_review_policy#TX-007')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /심사 보조 메모/ }));
+    expect(screen.queryByText('settlement_transaction_review_policy#TX-007')).not.toBeInTheDocument();
+    expect(screen.getByText(/Rule Engine은 송금 금액이 제한계좌 일일 한도를 초과/)).toBeInTheDocument();
+  });
+
+  it('confirms approval in a modal before calling the approve handler', async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn();
+    renderPanel('onboarding_officer_decision', onboardingDocuments, onApprove);
+
+    await user.click(screen.getByRole('button', { name: '승인' }));
+
+    const dialog = screen.getByRole('dialog', { name: '승인 처리' });
+    expect(within(dialog).getByText(/이 업무를 승인하시겠습니까/)).toBeInTheDocument();
+    expect(onApprove).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: '승인 확정' }));
+
+    expect(onApprove).toHaveBeenCalledTimes(1);
   });
 });
+
+function renderPanel(
+  gateType: GateType,
+  documents: readonly UploadedDocumentResponse[],
+  onApprove = vi.fn(),
+) {
+  return render(
+    <OfficerReviewPanel
+      gate={makeGate(gateType)}
+      documents={documents}
+      documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
+      isBusy={false}
+      onApprove={onApprove}
+    />,
+  );
+}
 
 function makeGate(gateType: GateType): GateResponse {
   return {
@@ -140,40 +145,40 @@ function makeGate(gateType: GateType): GateResponse {
   };
 }
 
-const sampleDocuments: readonly UploadedDocumentResponse[] = [
-  {
+function uploadedDocument(documentType: DocumentType, filename: string): UploadedDocumentResponse {
+  return {
     case_id: 'case-1',
-    document_id: 'doc-passport',
-    document_type: 'passport',
+    document_id: `doc-${documentType}`,
+    document_type: documentType,
     source_type: 'uploaded_file',
-    filename: 'customer-passport-upload.pdf',
-  },
-  {
-    case_id: 'case-1',
-    document_id: 'doc-visa',
-    document_type: 'visa',
-    source_type: 'uploaded_file',
-    filename: 'customer-visa-upload.pdf',
-  },
-  {
-    case_id: 'case-1',
-    document_id: 'doc-admission',
-    document_type: 'admission_letter',
-    source_type: 'uploaded_file',
-    filename: 'customer-admission-upload.pdf',
-  },
-  {
-    case_id: 'case-1',
-    document_id: 'doc-tuition',
-    document_type: 'tuition_invoice',
-    source_type: 'uploaded_file',
-    filename: 'customer-tuition-upload.pdf',
-  },
-  {
-    case_id: 'case-1',
-    document_id: 'doc-residence',
-    document_type: 'residence_proof',
-    source_type: 'uploaded_file',
-    filename: 'customer-residence-upload.pdf',
-  },
+    filename,
+  };
+}
+
+function documentsForGate(gateType: GateType): readonly UploadedDocumentResponse[] {
+  switch (gateType) {
+    case 'onboarding_officer_decision':
+    case 'transaction_exception_review':
+      return onboardingDocuments;
+    case 'arc_conversion_decision':
+      return arcDocuments;
+    default:
+      return assertNever(gateType);
+  }
+}
+
+const onboardingDocuments: readonly UploadedDocumentResponse[] = [
+  uploadedDocument('passport', 'customer-passport-upload.pdf'),
+  uploadedDocument('visa', 'customer-visa-upload.pdf'),
+  uploadedDocument('admission_letter', 'customer-admission-upload.pdf'),
+  uploadedDocument('tuition_invoice', 'customer-tuition-upload.pdf'),
+  uploadedDocument('residence_proof', 'customer-residence-upload.pdf'),
 ];
+
+const arcDocuments: readonly UploadedDocumentResponse[] = [
+  uploadedDocument('arc', 'customer-arc-upload.pdf'),
+];
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled test gate: ${value}`);
+}
