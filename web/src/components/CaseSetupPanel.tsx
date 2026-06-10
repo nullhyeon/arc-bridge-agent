@@ -1,5 +1,5 @@
 import { UserRound } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ApplicantSummary, PlaybookId } from '../api/types';
 import { playbooks } from '../domain/playbooks';
 
@@ -16,11 +16,6 @@ export function CaseSetupPanel({
 }) {
   const [form, setForm] = useState<ApplicantSummary>(applicant);
   const [tasks, setTasks] = useState(applicant.requested_financial_tasks.join(', '));
-
-  useEffect(() => {
-    setForm(applicant);
-    setTasks(applicant.requested_financial_tasks.join(', '));
-  }, [applicant]);
 
   function updateField(field: keyof Omit<ApplicantSummary, 'requested_financial_tasks'>, value: string) {
     setForm((current) => ({ ...current, [field]: value }));

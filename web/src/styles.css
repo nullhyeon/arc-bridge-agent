@@ -47,6 +47,345 @@ input:focus-visible {
   min-height: 100vh;
 }
 
+.bank-site-shell {
+  min-height: 100vh;
+  background: #f5f7fa;
+}
+
+.bank-site-header {
+  background: var(--jb-surface);
+  border-bottom: 1px solid var(--jb-border);
+}
+
+.bank-site-header-inner,
+.bank-site-blue-nav-inner,
+.bank-site-body {
+  width: min(1680px, calc(100vw - 32px));
+  margin: 0 auto;
+}
+
+.bank-site-header-inner,
+.bank-site-brand,
+.bank-site-primary-nav,
+.bank-site-actions,
+.bank-site-blue-nav-inner,
+.bank-site-trust-badge {
+  display: flex;
+  align-items: center;
+}
+
+.bank-site-header-inner {
+  min-height: 68px;
+  gap: 28px;
+}
+
+.bank-site-brand {
+  gap: 8px;
+  min-width: 138px;
+  border: 0;
+  background: transparent;
+  color: var(--jb-blue);
+  cursor: pointer;
+  font-size: 20px;
+  font-weight: 900;
+  padding: 0;
+}
+
+.bank-site-primary-nav {
+  flex: 1 1 auto;
+  gap: 26px;
+}
+
+.bank-site-primary-nav a,
+.bank-site-blue-nav a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.bank-site-primary-nav a {
+  color: var(--jb-text);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.bank-site-primary-nav a.is-active {
+  color: var(--jb-blue);
+}
+
+.bank-site-actions {
+  justify-content: flex-end;
+  gap: 12px;
+  color: var(--jb-text-muted);
+}
+
+.bank-site-actions button {
+  min-height: 28px;
+  border: 1px solid var(--jb-border);
+  border-radius: 3px;
+  background: var(--jb-surface);
+  color: var(--jb-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 0 8px;
+}
+
+.bank-site-blue-nav {
+  background: #1398d3;
+  color: #ffffff;
+}
+
+.bank-site-blue-nav-inner {
+  min-height: 48px;
+  gap: 0;
+}
+
+.bank-site-blue-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 88px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.bank-site-blue-nav a.is-active {
+  background: #087bb2;
+}
+
+.bank-site-trust-badge {
+  gap: 5px;
+  margin-left: auto;
+  color: #eaf7ff;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.bank-site-body {
+  padding: 0 0 48px;
+}
+
+.service-hub {
+  display: grid;
+  gap: 24px;
+}
+
+.service-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 24px;
+  min-height: 300px;
+  background: #f1e8dc;
+  padding: 52px 56px 42px;
+}
+
+.service-hero-copy {
+  display: grid;
+  align-content: center;
+  max-width: 560px;
+}
+
+.service-kicker {
+  color: var(--jb-blue);
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.service-hero h1,
+.runtime-service-header h1 {
+  margin: 10px 0 0;
+  color: #20242a;
+  letter-spacing: 0;
+  word-break: keep-all;
+}
+
+.service-hero h1 {
+  max-width: 520px;
+  font-size: 36px;
+  line-height: 1.24;
+}
+
+.service-hero p,
+.runtime-service-header p,
+.service-info-grid p,
+.service-card span,
+.service-hero-panel p {
+  color: var(--jb-text-muted);
+  line-height: 1.55;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+
+.service-hero p {
+  max-width: 530px;
+  margin: 18px 0 0;
+  font-size: 16px;
+}
+
+.service-hero-panel {
+  display: grid;
+  align-content: center;
+  gap: 9px;
+  min-height: 210px;
+  border: 1px solid #decfbf;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 78%);
+  padding: 26px;
+}
+
+.service-hero-panel span {
+  color: var(--jb-review);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.service-hero-panel strong {
+  color: var(--jb-navy);
+  font-size: 22px;
+}
+
+.service-hero-panel p {
+  margin: 0;
+}
+
+.service-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: -42px;
+  border: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  box-shadow: var(--jb-shadow);
+}
+
+.service-card {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 9px;
+  min-height: 132px;
+  border: 0;
+  border-right: 1px solid var(--jb-border);
+  background: var(--jb-surface);
+  color: var(--jb-navy);
+  cursor: pointer;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+.service-card:last-child {
+  border-right: 0;
+}
+
+.service-card svg {
+  color: var(--jb-blue);
+}
+
+.service-card strong {
+  font-size: 15px;
+}
+
+.service-card span {
+  font-size: 12px;
+}
+
+.service-card em {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--jb-blue);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.service-card--primary {
+  background: #f5fbff;
+  box-shadow: inset 0 -3px 0 var(--jb-blue);
+}
+
+.service-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.service-info-grid article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  min-height: 118px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 20px;
+}
+
+.service-info-grid svg {
+  color: var(--jb-blue);
+}
+
+.service-info-grid h2 {
+  margin: 0;
+  color: var(--jb-navy);
+  font-size: 18px;
+}
+
+.service-info-grid p {
+  margin: 7px 0 0;
+}
+
+.runtime-service-page {
+  display: grid;
+  gap: 18px;
+  padding-top: 24px;
+}
+
+.runtime-service-header {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface);
+  padding: 24px 28px;
+}
+
+.runtime-service-header h1 {
+  font-size: 28px;
+}
+
+.runtime-service-header p {
+  max-width: 1040px;
+  margin: 8px 0 0;
+}
+
+.service-breadcrumb {
+  margin: 0;
+  color: var(--jb-text-muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.runtime-service-page .app-shell {
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: var(--jb-surface-muted);
+  box-shadow: var(--jb-shadow);
+}
+
+.runtime-service-page .top-bar {
+  border-bottom-color: var(--jb-border);
+}
+
+.runtime-service-page .workspace-grid {
+  min-height: 620px;
+}
+
 .top-bar {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -159,12 +498,12 @@ input:focus-visible {
 }
 
 .journey-step {
-  min-height: 52px;
-  gap: 8px;
+  min-height: 56px;
+  gap: 6px;
   justify-content: center;
   background: var(--jb-surface);
   color: var(--jb-text-muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
   padding: 0 8px;
@@ -172,9 +511,9 @@ input:focus-visible {
 }
 
 .journey-step span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .journey-step--active {
@@ -194,7 +533,7 @@ input:focus-visible {
 
 .main-workspace {
   min-width: 0;
-  padding: 24px 32px;
+  padding: 18px;
 }
 
 .workspace-panel,

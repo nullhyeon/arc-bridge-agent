@@ -4336,6 +4336,184 @@ git add src/arc_bridge_agent web/src tests/test_api_backend.py docs/jb-bank-agen
 git commit -m "feat: add officer document downloads"
 ```
 
+---
+
+### Task 18: JB은행 Site Shell + Service Hub Entry
+
+**Purpose:**
+
+Make the demo feel like the Agent Runtime is already embedded inside a JB은행 site/app menu, not merely styled so it could be embedded later.
+
+The first viewport should no longer open directly on the Agent Runtime journey. It should first show a JB은행 banking service shell and service hub. The current runtime starts after the user chooses the `외국인 금융정착` service entry.
+
+**Naming Rule:**
+
+- User-visible bank name: `JB은행`.
+- Do not use `전북은행` as the product/display name in the demo UI.
+- `전북은행` may remain in docs only when citing the official reference site or source material.
+- Keep `JB Bank` in technical/internal English labels only when it already describes theme/source convention.
+
+**Recommended Direction: Site Shell + Service Hub + Runtime Entry**
+
+Use the approved A안:
+
+```text
+JB은행 site shell
+→ My뱅킹/service hub
+→ 외국인 금융정착 service card
+→ click/start
+→ current Agent Runtime journey inside the same shell
+```
+
+This is stronger than simply placing a bank header above the current app because it shows the Agent Runtime as a natural site-map service, not a separate embedded console.
+
+**Entry Screen Design:**
+
+The initial screen should resemble a restrained banking service hub:
+
+```text
+JB은행 logo / 개인 / 기업 / 카드 / 스마트금융 / 금융상품 / search / menu
+Blue site map nav:
+My뱅킹 | 조회 | 이체 | 세금/공과금 | 예금 | 대출 | 펀드 | 외환 | 신탁
+
+Hero/service band:
+누구에게나 쉬운 금융, JB은행과 함께
+
+Quick service cards:
+전계좌조회
+즉시이체
+자동이체등록
+지로납부
+외국인 금융정착
+```
+
+The `외국인 금융정착` card should be the only card that enters the demo runtime.
+
+Suggested card copy:
+
+```text
+외국인 금융정착
+입국 초기 서류 확인부터 제한계좌, 송금 사전심사, 일반계좌 전환까지
+서비스 시작
+```
+
+**Runtime Screen Design:**
+
+After entry, keep the JB은행 site shell visible and place the existing runtime underneath a service-page heading.
+
+```text
+개인 > My뱅킹 > 외국인 금융정착
+
+외국인 금융정착
+Agent Runtime이 문서 확인, 담당자 검토, 제한계좌, 송금 사전심사, ARC 전환을 지원합니다.
+```
+
+Then render the existing runtime flow:
+
+```text
+고객정보 → 문서 업로드/파싱 → 온보딩 심사 → 제한계좌 발급
+→ 입금/송금 → 송금 사전심사 → ARC 등록 → 일반계좌 전환 → 완료
+```
+
+**Interaction Requirements:**
+
+- First page load shows the service hub, not the runtime.
+- Clicking `외국인 금융정착` enters the runtime page.
+- A small `서비스 홈` or breadcrumb affordance can return to the service hub.
+- Existing demo state does not need to reset when returning to the hub unless the user starts a new case.
+- Playbook selection should remain available, but it should feel like a runtime control inside the service page, not a top-level bank site control.
+
+**Layout Requirements:**
+
+- Use a full-width JB은행 top navigation and blue site-map bar.
+- Keep the runtime max-width constrained enough to feel like a bank service page embedded in the site body.
+- Avoid decorative SaaS cards or agent/debug terms on the entry screen.
+- Keep the existing customer/officer/banking runtime components and flow intact after entry.
+- Desktop demo is the primary target. Mobile optimization is out of scope unless text overflow breaks desktop/narrow desktop.
+
+**Suggested Component Shape:**
+
+- Add `BankSiteShell` for the site header, blue nav, and page body chrome.
+- Add `ServiceHubPage` for the JB은행 service hub and `외국인 금융정착` entry card.
+- Keep existing runtime panels in `App.tsx`, but render them only after the user enters the service.
+- Replace or repurpose `TopBar` so it no longer presents `전북은행 Agent Runtime` as the primary brand.
+
+**Files:**
+
+- Modify: `web/src/App.tsx`
+- Modify or replace: `web/src/components/TopBar.tsx`
+- Add: `web/src/components/BankSiteShell.tsx`
+- Add: `web/src/components/ServiceHubPage.tsx`
+- Modify: `web/src/styles.css`
+- Test: `web/src/App.test.tsx`
+- Test as needed: component tests for service hub entry behavior
+- Update docs if implementation changes names or flow details
+
+- [ ] **Step 1: Add failing frontend tests**
+
+Update `web/src/App.test.tsx` or add a focused component test.
+
+Expected tests:
+
+- Initial render shows `JB은행`, the blue nav labels, and `외국인 금융정착`.
+- Initial render does not show the runtime journey as the primary first screen.
+- Clicking `외국인 금융정착` shows the existing runtime journey and `고객정보`.
+- UI text does not show `전북은행 Agent Runtime`.
+
+- [ ] **Step 2: Implement the site shell and service hub**
+
+Add a bank-site shell that visually wraps both entry and runtime states.
+
+Implementation notes:
+
+- Keep business behavior in existing runtime components.
+- Use local React state such as `hasEnteredRuntime`.
+- Do not call backend APIs before the user enters the runtime.
+- Keep the design restrained and bank-native.
+
+- [ ] **Step 3: Embed runtime as a JB은행 service page**
+
+When `hasEnteredRuntime` is true:
+
+- Show breadcrumb `개인 > My뱅킹 > 외국인 금융정착`.
+- Show service title `외국인 금융정착`.
+- Show a short support copy mentioning Agent Runtime as a supporting layer.
+- Render current `TopBar` controls in a lower runtime control strip or service toolbar, not as the site brand.
+- Render `JourneyRail` and the existing runtime body below.
+
+- [ ] **Step 4: Visual QA**
+
+Manual browser check:
+
+```text
+Open http://127.0.0.1:5173/
+Initial screen looks like a JB은행 site service hub.
+외국인 금융정착 appears as one service menu/card among normal banking services.
+Click 외국인 금융정착.
+Runtime appears inside the same JB은행 shell with breadcrumb and service heading.
+No screen uses 전북은행 as the visible product/bank name.
+The existing runtime flow still starts at 고객정보 and progresses as before.
+```
+
+- [ ] **Step 5: Verification**
+
+Run:
+
+```powershell
+cd C:\Users\yoonh\Desktop\JB\arc-bridge-agent\web
+npm test
+npm run build
+```
+
+If backend behavior was untouched, backend tests are optional for this UI-only task.
+
+- [ ] **Step 6: Commit**
+
+```powershell
+git add web/src docs/jb-bank-agent-web-ui-design.md docs/jb-bank-agent-web-ui-implementation-plan.md
+git commit -m "feat: embed runtime in JB bank service shell"
+```
+
 ## Self-Review Checklist
 
 - Every design requirement in `docs/jb-bank-agent-web-ui-design.md` maps to a task in this plan.

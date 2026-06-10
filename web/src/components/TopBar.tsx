@@ -19,8 +19,8 @@ export function TopBar({
       <div className="brand-lockup">
         <Landmark size={22} aria-hidden="true" />
         <div>
-          <strong>전북은행 Agent Runtime</strong>
-          <span>JB Bank Host Workspace</span>
+          <strong>정착금융 진행 설정</strong>
+          <span>Playbook · Case · Account</span>
         </div>
       </div>
       <label className="playbook-selector">
