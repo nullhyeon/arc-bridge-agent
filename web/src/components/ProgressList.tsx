@@ -184,31 +184,48 @@ function buildAgentMeter({
 }
 
 function useTimedProgress(status: ProgressItem['status'], durationMs: number) {
-  const [value, setValue] = useState(() => progressValueForStatus(status));
+  const [runningProgress, setRunningProgress] = useState({
+    durationMs,
+    status,
+    value: progressValueForStatus(status),
+  });
 
   useEffect(() => {
     if (status !== 'running') {
-      setValue(progressValueForStatus(status));
       return;
     }
 
     const startedAt = Date.now();
-    setValue(0);
+    const resetTimer = window.setTimeout(() => {
+      setRunningProgress({ durationMs, status, value: 0 });
+    }, 0);
 
     const timer = window.setInterval(() => {
-      const elapsed = Date.now() - startedAt;
+      const nextNow = Date.now();
+      const elapsed = Math.max(0, nextNow - startedAt);
       const nextValue = Math.min(100, Math.round((elapsed / durationMs) * 100));
-      setValue(nextValue);
+      setRunningProgress({ durationMs, status, value: nextValue });
 
-      if (nextValue >= 100) {
+      if (elapsed >= durationMs) {
         window.clearInterval(timer);
       }
     }, 100);
 
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.clearInterval(timer);
+    };
   }, [durationMs, status]);
 
-  return value;
+  if (status !== 'running') {
+    return progressValueForStatus(status);
+  }
+
+  if (runningProgress.status !== status || runningProgress.durationMs !== durationMs) {
+    return 0;
+  }
+
+  return runningProgress.value;
 }
 
 function progressValueForStatus(status: ProgressItem['status']) {
