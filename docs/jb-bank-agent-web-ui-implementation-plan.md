@@ -4523,3 +4523,30 @@ git commit -m "feat: embed runtime in JB bank service shell"
 - Officer View owns onboarding approval, risky transfer approval, and conversion approval.
 - The plan uses Vite proxy instead of adding broad CORS to FastAPI.
 - The plan keeps excluded scope out of implementation: auth, production DB migration, WebSocket progress, policy admin UI, mobile-first work.
+
+## Addendum: Customer / Officer Split Runtime
+
+The demo is now implemented as two distinct web surfaces instead of one runtime that swaps into Officer View inside the customer journey.
+
+Routes:
+
+- `/`: JB은행 service hub.
+- `/customer`: customer entry. If an active case exists in localStorage, redirect to `/customer/cases/{case_id}`.
+- `/customer/cases/{case_id}`: customer journey for case setup, document upload, banking, ARC upload, waiting states, and completion.
+- `/officer`: officer inbox with `신규`, `보류`, `완료` tabs.
+- `/officer/cases/{case_id}/gates/{gate_id}`: officer packet detail and approval action.
+
+Backend support:
+
+- `GET /officer/tasks?status=pending|completed|all` returns a SQLite-backed task list for the officer inbox.
+- The endpoint maps internal gate status `pending` to officer `pending`, and `resolved` to officer `completed`.
+- Inbox summaries are fixed demo copy by `gate_type` so the demo remains stable regardless of customer input text or upload filenames.
+- Full packet detail still uses the frontend gate-type review packet templates.
+
+Behavior:
+
+- The customer screen never renders the detailed `OfficerReviewPanel`.
+- When a human gate is pending, the customer sees a waiting card such as `온보딩 심사 대기`, `송금 사전심사 대기`, or `일반계좌 전환 심사 대기`.
+- The customer screen polls the case every 2.5 seconds while a gate is pending.
+- The officer approves from the packet detail page. Approval resolves the gate, moves the officer back to `/officer?tab=completed`, and lets the customer tab advance on its next poll.
+- `보완 요청` and `거절` remain demo/modal-only actions in this version.
