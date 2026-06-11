@@ -100,6 +100,21 @@ describe('ArcBridgeApi', () => {
     );
   });
 
+  it('lists officer tasks by status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ tasks: [] }),
+    });
+    const api = new ArcBridgeApi('/api', fetchMock as unknown as typeof fetch);
+
+    await api.listOfficerTasks('completed');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/officer/tasks?status=completed',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
   it('binds the default browser fetch implementation', async () => {
     const fetchMock = vi.fn(function (this: unknown) {
       if (this !== globalThis) {

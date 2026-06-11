@@ -46,6 +46,7 @@ const DEFAULT_PROGRESS_DURATIONS: DemoProgressDurations = {
   parseMs: 10_000,
   agentMs: 5_000,
 };
+const ACTIVE_CASE_STORAGE_KEY = 'arcBridge.activeCaseId';
 
 export function useDemoWorkspace(
   api: DemoApi = new ArcBridgeApi(),
@@ -86,7 +87,9 @@ export function useDemoWorkspace(
     setProgressLabel('Creating case');
     try {
       const summary = await api.createCase({ playbook_id: playbookId, applicant: nextApplicant });
+      persistActiveCaseId(summary.case_id);
       await refreshCase(summary.case_id);
+      return summary;
     } finally {
       setIsBusy(false);
       setProgressLabel('Ready');
@@ -138,11 +141,13 @@ export function useDemoWorkspace(
       api.listAuditEvents(caseId),
       api.listDocuments(caseId),
     ]);
+    persistActiveCaseId(detail.case_id);
     setCaseDetail(detail);
     setGates(nextGates);
     setAuditEvents(events);
     setDocuments(nextDocuments);
     setCurrentGate(nextGates.find((gate) => gate.status.toLowerCase() === 'pending'));
+    await refreshAccountFromCaseState(detail);
   }
 
   async function refreshBanking(accountId = account?.account_id) {
@@ -222,6 +227,17 @@ export function useDemoWorkspace(
     }
   }
 
+  async function refreshAccountFromCaseState(detail: CaseDetailResponse) {
+    const accountId = accountIdFromCaseState(detail.state);
+    if (!accountId) return;
+    const [nextAccount, nextTransactions] = await Promise.all([
+      api.getAccount(accountId),
+      api.listTransactions(accountId),
+    ]);
+    setAccount(nextAccount);
+    setTransactions(nextTransactions);
+  }
+
   return {
     playbookId,
     setPlaybookId,
@@ -253,6 +269,26 @@ export function useDemoWorkspace(
     openTransferReview,
     api,
   };
+}
+
+export function activeCaseIdFromStorage() {
+  if (typeof window === 'undefined') return undefined;
+  return window.localStorage.getItem(ACTIVE_CASE_STORAGE_KEY) ?? undefined;
+}
+
+function persistActiveCaseId(caseId: string) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(ACTIVE_CASE_STORAGE_KEY, caseId);
+}
+
+function accountIdFromCaseState(state: Record<string, unknown>) {
+  const limitedAccount = state.limited_account;
+  if (!isRecord(limitedAccount)) return undefined;
+  return typeof limitedAccount.account_id === 'string' ? limitedAccount.account_id : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 function mergeDocuments(

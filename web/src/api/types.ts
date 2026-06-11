@@ -69,6 +69,27 @@ export interface GateResponse {
   resolved_at?: string | null;
 }
 
+export type OfficerTaskStatus = 'pending' | 'completed' | 'all';
+
+export interface OfficerTaskItem {
+  case_id: string;
+  gate_id: string;
+  gate_type: GateType;
+  status: 'pending' | 'completed';
+  title: string;
+  customer_name: string;
+  business_id: string;
+  received_at: string;
+  priority: string;
+  summary: string;
+  review_reasons: string[];
+  risk_signals: string[];
+}
+
+export interface OfficerTasksResponse {
+  tasks: OfficerTaskItem[];
+}
+
 export interface WorkflowRunResponse {
   case_id: string;
   playbook_id: string;

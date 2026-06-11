@@ -8,6 +8,8 @@ import type {
   CaseSummaryResponse,
   DocumentType,
   GateResponse,
+  OfficerTasksResponse,
+  OfficerTaskStatus,
   PlaybookId,
   UploadedDocumentResponse,
   WorkflowRunResponse,
@@ -83,6 +85,10 @@ export class ArcBridgeApi {
 
   listGates(caseId: string): Promise<GateResponse[]> {
     return this.getJson(`/cases/${caseId}/gates`);
+  }
+
+  listOfficerTasks(status: OfficerTaskStatus = 'pending'): Promise<OfficerTasksResponse> {
+    return this.getJson(`/officer/tasks?status=${status}`);
   }
 
   submitGateDecision(

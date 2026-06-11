@@ -386,6 +386,301 @@ input:focus-visible {
   min-height: 620px;
 }
 
+.customer-waiting-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  align-items: flex-start;
+  min-height: 360px;
+  padding: 32px;
+  border: 1px solid #c9d8e8;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 43, 77, 0.08);
+}
+
+.customer-waiting-card__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  color: #005bac;
+  background: #eaf4ff;
+}
+
+.customer-waiting-card__eyebrow {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: #005bac;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.customer-waiting-card h2 {
+  margin: 0 0 10px;
+  color: #071d3a;
+  font-size: 28px;
+}
+
+.customer-waiting-card p {
+  max-width: 640px;
+  margin: 0;
+  color: #40516a;
+  line-height: 1.7;
+}
+
+.customer-waiting-card dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.customer-waiting-card dl div {
+  padding: 14px;
+  border: 1px solid #dbe6f1;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.customer-waiting-card dt {
+  margin-bottom: 6px;
+  color: #718096;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.customer-waiting-card dd {
+  margin: 0;
+  color: #152b4a;
+  font-weight: 800;
+}
+
+.customer-waiting-card button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 18px;
+  border: 1px solid #0067b8;
+  border-radius: 6px;
+  color: #fff;
+  background: #0067b8;
+  font-weight: 800;
+}
+
+.officer-console-shell {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  min-height: 100vh;
+  color: #10233f;
+  background: #f3f6fa;
+}
+
+.officer-console-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px 14px;
+  color: #fff;
+  background: linear-gradient(180deg, #061d37, #003765);
+}
+
+.officer-console-nav strong {
+  margin: 0 auto 20px;
+  font-size: 22px;
+}
+
+.officer-console-nav button {
+  padding: 12px;
+  border: 0;
+  border-radius: 6px;
+  color: #d7e5f3;
+  background: transparent;
+  font-weight: 800;
+  text-align: left;
+}
+
+.officer-console-nav button.is-active {
+  color: #fff;
+  background: #0072c6;
+}
+
+.officer-inbox,
+.officer-packet-page {
+  padding: 34px;
+}
+
+.officer-detail-route {
+  min-height: 100vh;
+  background: #f3f6fa;
+}
+
+.officer-detail-route > .officer-back-button {
+  margin: 16px 0 0 168px;
+}
+
+.officer-inbox__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.officer-inbox__header span {
+  color: #0067b8;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.officer-inbox__header h1 {
+  margin: 6px 0 8px;
+  font-size: 30px;
+}
+
+.officer-inbox__header p {
+  margin: 0;
+  color: #62738c;
+}
+
+.officer-inbox__header button,
+.officer-back-button {
+  padding: 10px 14px;
+  border: 1px solid #b8c9dc;
+  border-radius: 6px;
+  color: #10233f;
+  background: #fff;
+  font-weight: 800;
+}
+
+.officer-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  border: 1px solid #d5e0ed;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.officer-tabs button {
+  min-width: 92px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 6px;
+  color: #53647b;
+  background: transparent;
+  font-weight: 800;
+}
+
+.officer-tabs button.is-active {
+  color: #fff;
+  background: #0067b8;
+}
+
+.officer-empty-state {
+  padding: 22px;
+  border: 1px dashed #b8c9dc;
+  border-radius: 8px;
+  color: #62738c;
+  background: #fff;
+}
+
+.officer-task-list {
+  display: grid;
+  gap: 14px;
+}
+
+.officer-task-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.7fr);
+  gap: 18px;
+  width: 100%;
+  padding: 22px;
+  border: 1px solid #d6e2ef;
+  border-radius: 8px;
+  color: inherit;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(16, 35, 63, 0.06);
+  text-align: left;
+}
+
+.officer-task-card > div:first-child span {
+  display: inline-flex;
+  margin-bottom: 8px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: #9a5b00;
+  background: #fff4dc;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.officer-task-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.officer-task-card p {
+  margin: 0;
+  color: #465872;
+  line-height: 1.6;
+}
+
+.officer-task-card dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.officer-task-card dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f6f9fd;
+}
+
+.officer-task-card dt {
+  color: #6d7f97;
+  font-weight: 800;
+}
+
+.officer-task-card dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+.officer-task-card ul {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: 18px;
+  color: #40516a;
+}
+
+.officer-task-card__signals {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.officer-task-card__signals span {
+  padding: 5px 9px;
+  border: 1px solid #d5e0ed;
+  border-radius: 999px;
+  color: #334761;
+  background: #f8fbff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.officer-back-button {
+  margin-bottom: 18px;
+}
+
 .top-bar {
   display: grid;
   grid-template-columns: 1fr auto auto;
