@@ -422,6 +422,12 @@ class AgentService:
         self.repository.get_case_record(case_id)
         return [record_to_dict(gate) for gate in self.repository.list_gates(case_id)]
 
+    def list_officer_tasks(self, *, status: str = "pending") -> dict[str, Any]:
+        gates = self.repository.list_human_gate_tasks(
+            statuses=self._officer_storage_statuses(status)
+        )
+        return {"tasks": [self._officer_task_from_gate(gate) for gate in gates]}
+
     def list_audit_events(self, *, case_id: str) -> list[dict[str, Any]]:
         self.repository.get_case_record(case_id)
         return [record_to_dict(event) for event in self.repository.list_audit_events(case_id)]
@@ -440,6 +446,111 @@ class AgentService:
             }
             for snapshot in self.repository.list_snapshots(case_id)
         ]
+
+    def _officer_storage_statuses(self, status: str) -> set[str] | None:
+        if status == "pending":
+            return {"pending"}
+        if status == "completed":
+            return {"resolved"}
+        if status == "all":
+            return {"pending", "resolved"}
+        raise ValueError("unsupported_officer_task_status")
+
+    def _officer_task_from_gate(self, gate: Any) -> dict[str, Any]:
+        case_record = self.repository.get_case_record(gate.case_id)
+        copy = self._officer_task_copy(gate.gate_type)
+        return {
+            "case_id": gate.case_id,
+            "gate_id": gate.gate_id,
+            "gate_type": gate.gate_type,
+            "status": "completed" if gate.status == "resolved" else "pending",
+            "title": copy["title"],
+            "customer_name": case_record.applicant_name,
+            "business_id": self._officer_business_id(gate),
+            "received_at": gate.created_at.isoformat(),
+            "priority": copy["priority"],
+            "summary": copy["summary"],
+            "review_reasons": copy["review_reasons"],
+            "risk_signals": copy["risk_signals"],
+        }
+
+    def _officer_business_id(self, gate: Any) -> str:
+        suffix = gate.gate_id.rsplit("-", 1)[-1].upper()
+        if gate.gate_type == "transaction_exception_review":
+            return f"TX-{suffix}"
+        if gate.gate_type == "arc_conversion_decision":
+            return f"ARC-{suffix}"
+        return f"ONB-{suffix}"
+
+    def _officer_task_copy(self, gate_type: str) -> dict[str, Any]:
+        copies: dict[str, dict[str, Any]] = {
+            "onboarding_officer_decision": {
+                "title": "온보딩 심사",
+                "priority": "review",
+                "summary": (
+                    "고객명, 체류 목적, 학교 정보는 제출 문서 간 대체로 일치합니다. "
+                    "다만 거주증빙 원본 및 유효성 확인이 필요하므로 제한계좌 발급 전 "
+                    "담당자 확인이 필요합니다."
+                ),
+                "review_reasons": [
+                    "거주증빙 원본 확인 필요",
+                    "기숙사 또는 주소 증빙의 유효성 확인 필요",
+                    "제한계좌 발급 전 담당자 승인 필요",
+                ],
+                "risk_signals": [
+                    "RESIDENCE_PROOF_REVIEW",
+                    "MISSING_REQUIRED_EVIDENCE",
+                ],
+            },
+            "transaction_exception_review": {
+                "title": "송금 사전심사",
+                "priority": "high",
+                "summary": (
+                    "요청 송금액 8,000,000 KRW는 제한계좌 일일 송금 한도 "
+                    "3,000,000 KRW를 초과합니다. 수취인 Park Jisoo는 보증금 목적 "
+                    "거래의 임대인으로 보이나, 임대인 계좌 소유 증빙 확인 전까지 "
+                    "송금은 실행하지 않고 담당자 검토 상태로 보류합니다."
+                ),
+                "review_reasons": [
+                    "송금 금액이 일일 한도를 초과했습니다.",
+                    "보증금 목적 거래에 필요한 임대차계약서 확인이 필요합니다.",
+                    "임대인 계좌 소유 확인 문서가 필요합니다.",
+                ],
+                "risk_signals": [
+                    "LIMIT_EXCEEDED",
+                    "LESSOR_ACCOUNT_UNVERIFIED",
+                    "MISSING_REQUIRED_EVIDENCE",
+                ],
+            },
+            "arc_conversion_decision": {
+                "title": "일반계좌 전환 심사",
+                "priority": "review",
+                "summary": (
+                    "기존 제한계좌 고객의 일반계좌 전환 후보가 생성되었습니다. "
+                    "ARC 영문명, 생년월일, 기존 온보딩 정보의 동일성 확인 전까지 "
+                    "일반계좌 전환은 확정하지 않습니다."
+                ),
+                "review_reasons": [
+                    "ARC 원본 확인 필요",
+                    "ARC 정보와 기존 고객정보 동일성 확인 필요",
+                    "기존 제한계좌 상태 확인 필요",
+                ],
+                "risk_signals": [
+                    "ARC_ORIGINAL_REVIEW",
+                    "IDENTITY_MATCH_REVIEW",
+                ],
+            },
+        }
+        return copies.get(
+            gate_type,
+            {
+                "title": "담당자 검토",
+                "priority": "review",
+                "summary": "담당자 확인이 필요한 업무입니다.",
+                "review_reasons": ["담당자 확인 필요"],
+                "risk_signals": [],
+            },
+        )
 
     def _runner(self) -> WorkflowRunner:
         return WorkflowRunner(

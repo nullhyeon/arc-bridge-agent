@@ -17,7 +17,7 @@ from arc_bridge_agent.services.agent_service import AgentService
 from arc_bridge_agent.services.file_storage import LocalFileStorage
 from arc_bridge_agent.services.mock_banking_service import MockBankingService
 
-from .routes import audit, banking, cases, demo, documents, gates
+from .routes import audit, banking, cases, demo, documents, gates, officer
 
 
 def create_app(
@@ -55,6 +55,7 @@ def create_app(
     app.include_router(documents.router)
     app.include_router(banking.router)
     app.include_router(gates.router)
+    app.include_router(officer.router)
     app.include_router(audit.router)
     app.include_router(demo.router)
 

@@ -299,6 +299,16 @@ class ArcBridgeRepository:
             ).scalars()
             return [_detach(row) for row in rows]
 
+    def list_human_gate_tasks(self, *, statuses: set[str] | None = None) -> list[HumanGateTaskRecord]:
+        with self.session_factory() as session:
+            query = select(HumanGateTaskRecord)
+            if statuses is not None:
+                query = query.where(HumanGateTaskRecord.status.in_(sorted(statuses)))
+            rows = session.execute(
+                query.order_by(HumanGateTaskRecord.created_at.desc(), HumanGateTaskRecord.gate_id)
+            ).scalars()
+            return [_detach(row) for row in rows]
+
     def resolve_gate(self, *, gate_id: str, decision_payload: dict[str, Any]) -> HumanGateTaskRecord:
         with self.session_factory() as session:
             gate = session.get(HumanGateTaskRecord, gate_id)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Literal
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -49,6 +50,25 @@ class GateResponse(BaseModel):
     decision_payload_json: dict[str, Any] | None = None
     created_at: str
     resolved_at: str | None = None
+
+
+class OfficerTaskItem(BaseModel):
+    case_id: str
+    gate_id: str
+    gate_type: str
+    status: Literal["pending", "completed"]
+    title: str
+    customer_name: str
+    business_id: str
+    received_at: str
+    priority: str
+    summary: str
+    review_reasons: list[str] = Field(default_factory=list)
+    risk_signals: list[str] = Field(default_factory=list)
+
+
+class OfficerTasksResponse(BaseModel):
+    tasks: list[OfficerTaskItem] = Field(default_factory=list)
 
 
 class WorkflowRunResponse(BaseModel):
