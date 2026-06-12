@@ -23,6 +23,11 @@ from arc_bridge_agent.schemas import (
     TransactionExceptionResult,
     TransactionSandboxResult,
 )
+from arc_bridge_agent.services.realtime import (
+    RealtimePublisher,
+    publish_banking_updated,
+    publish_officer_task_created,
+)
 
 
 BANKING_SUCCESS = "SUCCESS"
@@ -43,11 +48,13 @@ class MockBankingService:
         repository: ArcBridgeRepository,
         reasoning_client: Any | None = None,
         config: AppConfig | None = None,
+        realtime_event_broker: RealtimePublisher | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
         self.config = config
         self.rules = RuleEngine()
+        self.realtime_event_broker = realtime_event_broker
 
     def create_limited_account(self, *, case_id: str) -> dict[str, Any]:
         case_record = self.repository.get_case_record(case_id)
@@ -69,6 +76,12 @@ class MockBankingService:
             current_node=case_record.current_node,
             next_node=case_record.next_node,
             payload_json={"playbook_id": case_record.playbook_id},
+        )
+        publish_banking_updated(
+            self.realtime_event_broker,
+            case_id=case_id,
+            account_id=account.account_id,
+            reason="limited_account_created",
         )
         return self._account_response(account)
 
@@ -145,6 +158,13 @@ class MockBankingService:
             case_record=case_record,
             event=event,
             result=result,
+        )
+        publish_banking_updated(
+            self.realtime_event_broker,
+            case_id=account.case_id,
+            account_id=account.account_id,
+            transaction_id=transaction.transaction_id,
+            reason="deposit_created",
         )
         return self._transaction_response(transaction)
 
@@ -248,6 +268,13 @@ class MockBankingService:
                 event=event,
                 result=result,
             )
+        publish_banking_updated(
+            self.realtime_event_broker,
+            case_id=account.case_id,
+            account_id=account.account_id,
+            transaction_id=transaction.transaction_id,
+            reason="transfer_created",
+        )
         return self._transaction_response(transaction)
 
     def list_transactions(self, *, account_id: str) -> list[dict[str, Any]]:
@@ -445,6 +472,12 @@ class MockBankingService:
             resume_node="apply_exception_decision",
             source_packet_id=packet.packet_id,
             summary=packet.summary,
+        )
+        publish_officer_task_created(
+            self.realtime_event_broker,
+            case_id=case_record.case_id,
+            gate_id=gate.gate_id,
+            gate_type=gate.gate_type,
         )
         return {
             "gate_id": gate.gate_id,

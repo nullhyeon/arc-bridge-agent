@@ -10,6 +10,7 @@ from arc_bridge_agent.persistence.repositories import (
     record_to_dict,
 )
 from arc_bridge_agent.schemas import CaseState, OnboardingStatus, RouteKey
+from arc_bridge_agent.services.realtime import RealtimePublisher, publish_officer_task_created
 from arc_bridge_agent.workflow.context import case, save
 from arc_bridge_agent.workflow.nodes.settlement import create_exception_review_packet
 from arc_bridge_agent.workflow.registry import NODE_HANDLERS
@@ -126,10 +127,12 @@ class WorkflowRunner:
         repository: ArcBridgeRepository,
         reasoning_client: Any | None = None,
         config: AppConfig | None = None,
+        realtime_event_broker: RealtimePublisher | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
         self.config = config
+        self.realtime_event_broker = realtime_event_broker
 
     def run_until_gate_or_done(
         self,
@@ -291,6 +294,12 @@ class WorkflowRunner:
             current_node=node,
             next_node=spec["resume_node"],
             payload_json=self._payload_json(payload),
+        )
+        publish_officer_task_created(
+            self.realtime_event_broker,
+            case_id=state.case_id,
+            gate_id=gate.gate_id,
+            gate_type=gate.gate_type,
         )
         return self._result(
             state=state,

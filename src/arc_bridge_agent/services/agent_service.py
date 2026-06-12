@@ -23,6 +23,11 @@ from arc_bridge_agent.schemas import (
 )
 from arc_bridge_agent.services.file_storage import LocalFileStorage
 from arc_bridge_agent.services.file_storage import StoredFile
+from arc_bridge_agent.services.realtime import (
+    RealtimePublisher,
+    publish_banking_updated,
+    publish_officer_task_resolved,
+)
 from arc_bridge_agent.services.workflow_runner import WorkflowRunner
 
 
@@ -79,12 +84,14 @@ class AgentService:
         config: AppConfig | None = None,
         document_parser: Any | None = None,
         file_storage: LocalFileStorage | None = None,
+        realtime_event_broker: RealtimePublisher | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
         self.config = config
         self.document_parser = document_parser
         self.file_storage = file_storage or LocalFileStorage()
+        self.realtime_event_broker = realtime_event_broker
 
     def create_case(self, *, playbook_id: str, applicant: ApplicantSummary) -> dict[str, Any]:
         load_playbook(playbook_id)
@@ -391,6 +398,12 @@ class AgentService:
             source_packet_id=gate.source_packet_id,
             normalized_decision=normalized_decision,
         )
+        publish_officer_task_resolved(
+            self.realtime_event_broker,
+            case_id=case_id,
+            gate_id=resolved_gate.gate_id,
+            gate_type=resolved_gate.gate_type,
+        )
         return result.model_dump()
 
     def get_case_detail(self, *, case_id: str) -> dict[str, Any]:
@@ -557,6 +570,7 @@ class AgentService:
             repository=self.repository,
             reasoning_client=self.reasoning_client,
             config=self.config,
+            realtime_event_broker=self.realtime_event_broker,
         )
 
     def _document_parser(self) -> Any:
@@ -730,14 +744,28 @@ class AgentService:
             return
         decision = ExceptionReviewDecision.model_validate(normalized_decision)
         if decision.decision == ExceptionDecision.APPROVE_EXCEPTION:
-            self.repository.resolve_banking_pending_transaction(
+            updated_transaction = self.repository.resolve_banking_pending_transaction(
                 transaction_id=transaction.transaction_id,
                 approved=True,
                 decision_payload=normalized_decision,
             )
+            publish_banking_updated(
+                self.realtime_event_broker,
+                case_id=updated_transaction.case_id,
+                account_id=updated_transaction.account_id,
+                transaction_id=updated_transaction.transaction_id,
+                reason="pending_transaction_resolved",
+            )
         elif decision.decision == ExceptionDecision.REJECT_TRANSACTION:
-            self.repository.resolve_banking_pending_transaction(
+            updated_transaction = self.repository.resolve_banking_pending_transaction(
                 transaction_id=transaction.transaction_id,
                 approved=False,
                 decision_payload=normalized_decision,
+            )
+            publish_banking_updated(
+                self.realtime_event_broker,
+                case_id=updated_transaction.case_id,
+                account_id=updated_transaction.account_id,
+                transaction_id=updated_transaction.transaction_id,
+                reason="pending_transaction_resolved",
             )

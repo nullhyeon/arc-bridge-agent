@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 
 from arc_bridge_agent.api.app import create_app
+from arc_bridge_agent.api.routes.events import officer_event_stream
 from arc_bridge_agent.persistence.database import create_database_engine, initialize_database
 from arc_bridge_agent.persistence.models import DocumentRecord
 from arc_bridge_agent.sample_cases import sample_applicant, sample_documents
@@ -23,6 +24,7 @@ from arc_bridge_agent.schemas import (
     SupplementRequestDraft,
 )
 from arc_bridge_agent.services.file_storage import LocalFileStorage
+from arc_bridge_agent.services.realtime import connected_event, format_sse_event
 
 
 class FakeReasoningClient:
@@ -111,6 +113,14 @@ class InvalidSchemaDocumentParser:
         return {"document_id": Path(path).stem}
 
 
+class RecordingRealtimeBroker:
+    def __init__(self):
+        self.events = []
+
+    def publish(self, event):
+        self.events.append(event)
+
+
 def client_for(tmp_path: Path, *, document_parser=None) -> TestClient:
     database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
     app = create_app(
@@ -118,6 +128,18 @@ def client_for(tmp_path: Path, *, document_parser=None) -> TestClient:
         reasoning_client=FakeReasoningClient(),
         document_parser=document_parser or FakeDocumentParser(),
         upload_storage_root=tmp_path / "storage" / "uploads",
+    )
+    return TestClient(app)
+
+
+def client_for_with_broker(tmp_path: Path, broker, *, document_parser=None) -> TestClient:
+    database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
+    app = create_app(
+        database_url=database_url,
+        reasoning_client=FakeReasoningClient(),
+        document_parser=document_parser or FakeDocumentParser(),
+        upload_storage_root=tmp_path / "storage" / "uploads",
+        realtime_event_broker=broker,
     )
     return TestClient(app)
 
@@ -197,6 +219,99 @@ def upload_student_required_documents(client: TestClient, case_id: str):
             },
         )
         assert response.status_code == 201
+
+
+def realtime_event_types(broker: RecordingRealtimeBroker) -> list[str]:
+    return [event.event_type for event in broker.events]
+
+
+def test_officer_event_stream_opens_as_sse(tmp_path: Path):
+    client = client_for(tmp_path)
+
+    assert any(
+        getattr(route, "path", None) == "/events/officer" and "GET" in route.methods
+        for route in client.app.routes
+    )
+    response = officer_event_stream(client.app.state.realtime_event_broker)
+    frame = format_sse_event(connected_event(scope="officer"))
+
+    assert response.media_type == "text/event-stream"
+    assert response.headers["cache-control"] == "no-cache"
+    assert "event: connected" in frame
+    assert "data: " in frame
+
+
+def test_customer_event_stream_rejects_unknown_case_with_case_error(tmp_path: Path):
+    client = client_for(tmp_path)
+
+    response = client.get("/events/customer/case-missing")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "case_not_found"
+
+
+def test_realtime_broker_receives_gate_created_and_resolved_events(tmp_path: Path):
+    broker = RecordingRealtimeBroker()
+    client = client_for_with_broker(tmp_path, broker)
+    case = create_api_case(client, "student")
+    case_id = case["case_id"]
+    upload_student_required_documents(client, case_id)
+
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    created_events = [
+        event
+        for event in broker.events
+        if event.event_type == "officer_task_created" and event.gate_id == gate_id
+    ]
+    assert created_events
+    assert created_events[0].case_id == case_id
+    assert "case_updated" in realtime_event_types(broker)
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Officer approved onboarding for realtime demo.",
+            "reviewed_findings": [],
+        },
+    )
+
+    assert decision.status_code == 200
+    assert any(
+        event.event_type == "officer_task_resolved" and event.gate_id == gate_id
+        for event in broker.events
+    )
+    assert realtime_event_types(broker).count("case_updated") >= 2
+
+
+def test_realtime_broker_receives_banking_and_transaction_review_events(tmp_path: Path):
+    broker = RecordingRealtimeBroker()
+    client = client_for_with_broker(tmp_path, broker)
+    case = create_api_case(client, "student")
+    account = create_limited_account(client, case["case_id"])
+    deposit(client, account["account_id"], 10_000_000)
+
+    transfer = client.post(
+        f"/banking/accounts/{account['account_id']}/transfers",
+        json={
+            "amount": 8_000_000,
+            "currency": "KRW",
+            "purpose_id": "housing_deposit",
+            "payee_name": "Park Jisoo",
+            "expected_payee_name": "Park Jisoo",
+            "evidence_document_types": [],
+        },
+    ).json()
+    gate_id = transfer["agent_result_json"]["gate"]["gate_id"]
+
+    event_types = realtime_event_types(broker)
+    assert event_types.count("banking_updated") >= 3
+    assert any(
+        event.event_type == "officer_task_created" and event.gate_id == gate_id
+        for event in broker.events
+    )
 
 
 def test_case_creation_persists_case_and_initial_snapshot(tmp_path: Path):

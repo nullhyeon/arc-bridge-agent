@@ -188,3 +188,17 @@ class PolicyAssessmentRecord(Base):
     limitations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     assessment_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CustomerChatMessageRecord(Base):
+    __tablename__ = "customer_chat_messages"
+
+    message_id: Mapped[str] = mapped_column(String, primary_key=True)
+    case_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    current_status_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    sources_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    suggested_actions_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    prohibited_decision_claims_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
