@@ -6,6 +6,8 @@ import type {
   BatchUploadResponse,
   CaseDetailResponse,
   CaseSummaryResponse,
+  CustomerChatHistoryResponse,
+  CustomerChatResponse,
   DocumentType,
   GateResponse,
   OfficerTasksResponse,
@@ -122,6 +124,18 @@ export class ArcBridgeApi {
 
   documentDownloadUrl(caseId: string, documentId: string): string {
     return `${this.baseUrl}/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/download`;
+  }
+
+  eventStreamUrl(path: `/events/${string}`): string {
+    return `${this.baseUrl}${path}`;
+  }
+
+  createCustomerChatMessage(caseId: string, message: string): Promise<CustomerChatResponse> {
+    return this.postJson(`/chat/customer/${caseId}/messages`, { message });
+  }
+
+  listCustomerChatMessages(caseId: string): Promise<CustomerChatHistoryResponse> {
+    return this.getJson(`/chat/customer/${caseId}/messages`);
   }
 
   createLimitedAccount(caseId: string): Promise<BankingAccountResponse> {

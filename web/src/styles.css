@@ -1985,6 +1985,28 @@ input:focus-visible {
   padding: 12px;
 }
 
+.toast-region {
+  bottom: 22px;
+  display: grid;
+  gap: 8px;
+  position: fixed;
+  right: 22px;
+  width: min(360px, calc(100vw - 44px));
+  z-index: 40;
+}
+
+.toast-message {
+  background: #003f7f;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  box-shadow: 0 14px 34px rgba(0, 42, 86, 0.22);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  padding: 12px 14px;
+}
+
 @media (max-width: 900px) {
   .top-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -2068,9 +2090,200 @@ input:focus-visible {
     max-width: 100%;
   }
 
-  .transfer-panel {
+.transfer-panel {
     width: min(420px, calc(100vw - 20px));
   }
+}
+
+.customer-chat {
+  position: fixed;
+  right: 26px;
+  bottom: 24px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.customer-chat__launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #0067b1;
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 16px 34px rgba(0, 61, 112, 0.24);
+  cursor: pointer;
+}
+
+.customer-chat__drawer {
+  width: min(390px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 110px));
+  display: grid;
+  grid-template-rows: auto auto minmax(160px, 1fr) auto auto;
+  overflow: hidden;
+  border: 1px solid #d6e0eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(15, 34, 58, 0.22);
+}
+
+.customer-chat__drawer header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid #e3eaf2;
+}
+
+.customer-chat__drawer header span {
+  display: block;
+  margin-bottom: 4px;
+  color: #0067b1;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.customer-chat__drawer h2 {
+  margin: 0;
+  color: #102846;
+  font-size: 18px;
+}
+
+.customer-chat__drawer header button,
+.customer-chat__prompts button,
+.customer-chat__drawer form button {
+  border: 1px solid #c8d6e4;
+  background: #fff;
+  color: #163756;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.customer-chat__drawer header button {
+  width: 34px;
+  height: 34px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+}
+
+.customer-chat__prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e8eef5;
+}
+
+.customer-chat__prompts button {
+  min-height: 34px;
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.customer-chat__messages {
+  overflow: auto;
+  padding: 16px 18px;
+  background: #f6f9fc;
+}
+
+.customer-chat__messages > p {
+  margin: 0;
+  color: #60748b;
+  font-size: 13px;
+}
+
+.customer-chat__messages article {
+  padding: 14px;
+  border: 1px solid #d9e4ef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.customer-chat__messages article + article {
+  margin-top: 10px;
+}
+
+.customer-chat__messages strong {
+  display: block;
+  margin-bottom: 8px;
+  color: #123253;
+  font-size: 13px;
+}
+
+.customer-chat__messages article p {
+  margin: 0;
+  color: #243b53;
+  line-height: 1.6;
+}
+
+.customer-chat__messages ul {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: #53687d;
+  font-size: 13px;
+}
+
+.customer-chat__error {
+  margin: 0;
+  padding: 10px 18px;
+  color: #b42318;
+  background: #fff4f3;
+  font-size: 13px;
+}
+
+.customer-chat__drawer form {
+  padding: 14px 18px 18px;
+  border-top: 1px solid #e3eaf2;
+}
+
+.customer-chat__drawer form label {
+  display: block;
+  margin-bottom: 8px;
+  color: #51667d;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.customer-chat__drawer form > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.customer-chat__drawer input {
+  min-width: 0;
+  height: 42px;
+  border: 1px solid #c8d6e4;
+  border-radius: 6px;
+  padding: 0 12px;
+  color: #12263f;
+  font: inherit;
+}
+
+.customer-chat__drawer form button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 82px;
+  height: 42px;
+  border-radius: 6px;
+  background: #0067b1;
+  color: #fff;
+}
+
+.customer-chat__drawer button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @media (max-width: 520px) {

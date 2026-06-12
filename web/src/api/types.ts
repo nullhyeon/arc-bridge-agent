@@ -90,6 +90,27 @@ export interface OfficerTasksResponse {
   tasks: OfficerTaskItem[];
 }
 
+export type RealtimeEventType =
+  | 'connected'
+  | 'heartbeat'
+  | 'officer_task_created'
+  | 'officer_task_resolved'
+  | 'case_updated'
+  | 'banking_updated';
+
+export interface RealtimeEventPayload {
+  event_id: string;
+  event_type: RealtimeEventType;
+  scope: 'officer' | 'customer' | string;
+  case_id?: string | null;
+  gate_id?: string | null;
+  gate_type?: GateType | string | null;
+  account_id?: string | null;
+  transaction_id?: string | null;
+  reason?: string | null;
+  created_at: string;
+}
+
 export interface WorkflowRunResponse {
   case_id: string;
   playbook_id: string;
@@ -142,4 +163,31 @@ export interface AuditEventResponse {
   message: string;
   payload_json: Record<string, unknown>;
   created_at: string;
+}
+
+export interface CustomerChatStatus {
+  run_status: string;
+  onboarding_status: string;
+  current_node?: string | null;
+  next_node?: string | null;
+  gate_id?: string | null;
+  gate_type?: GateType | string | null;
+  gate_status?: string | null;
+  latest_transaction_status?: string | null;
+}
+
+export interface CustomerChatResponse {
+  message_id: string;
+  case_id: string;
+  question: string;
+  answer: string;
+  current_status: CustomerChatStatus;
+  sources: string[];
+  suggested_actions: string[];
+  prohibited_decision_claims: string[];
+  created_at?: string | null;
+}
+
+export interface CustomerChatHistoryResponse {
+  messages: CustomerChatResponse[];
 }

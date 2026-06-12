@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -15,13 +15,17 @@ import { BankSiteShell } from './components/BankSiteShell';
 import { BankingPanel } from './components/BankingPanel';
 import { CaseSetupPanel } from './components/CaseSetupPanel';
 import { CustomerWaitingCard } from './components/CustomerWaitingCard';
+import { CustomerStatusChatDrawer } from './components/CustomerStatusChatDrawer';
 import { DocumentChecklistUpload } from './components/DocumentChecklistUpload';
 import { JourneyRail } from './components/JourneyRail';
 import { OfficerReviewPanel } from './components/OfficerReviewPanel';
 import { ServiceHubPage } from './components/ServiceHubPage';
 import { TopBar } from './components/TopBar';
+import { ToastRegion } from './components/ToastRegion';
 import { activeCaseIdFromStorage, useDemoWorkspace } from './hooks/useDemoWorkspace';
 import { useOfficerTasks } from './hooks/useOfficerTasks';
+import { useRealtimeEvents } from './hooks/useRealtimeEvents';
+import { useToastMessages } from './hooks/useToastMessages';
 import './styles.css';
 
 type OfficerTab = 'pending' | 'hold' | 'completed';
@@ -53,11 +57,16 @@ function HomeRoute() {
 function CustomerWorkspaceRoute() {
   const navigate = useNavigate();
   const { caseId } = useParams<{ caseId?: string }>();
-  const workspace = useDemoWorkspace();
+  const api = useMemo(() => new ArcBridgeApi(), []);
+  const workspace = useDemoWorkspace(api);
   const workspaceRef = useRef(workspace);
+  const { messages, showToast } = useToastMessages();
   const loadedCaseId = workspace.caseDetail?.case_id;
-  const currentGateId = workspace.currentGate?.gate_id;
   const isBusy = workspace.isBusy;
+  const customerEventUrl = useMemo(
+    () => loadedCaseId ? api.eventStreamUrl(`/events/customer/${encodeURIComponent(loadedCaseId)}`) : undefined,
+    [api, loadedCaseId],
+  );
 
   useEffect(() => {
     workspaceRef.current = workspace;
@@ -83,13 +92,22 @@ function CustomerWorkspaceRoute() {
     };
   }, [caseId, loadedCaseId]);
 
-  useEffect(() => {
-    if (!currentGateId || !loadedCaseId) return;
-    const intervalId = window.setInterval(() => {
-      void workspaceRef.current.refreshCase(workspaceRef.current.caseDetail?.case_id);
-    }, 2500);
-    return () => window.clearInterval(intervalId);
-  }, [currentGateId, loadedCaseId]);
+  const handleCustomerRealtimeEvent = useCallback((event: { event_type: string; case_id?: string | null }) => {
+    if (!event.case_id) return;
+    void workspaceRef.current.refreshCase(event.case_id);
+    if (event.event_type === 'banking_updated') {
+      showToast('계좌와 거래 내역이 업데이트되었습니다.');
+      return;
+    }
+    showToast('심사 상태가 업데이트되었습니다.');
+  }, [showToast]);
+
+  useRealtimeEvents({
+    enabled: Boolean(loadedCaseId),
+    eventTypes: ['case_updated', 'banking_updated'],
+    onEvent: handleCustomerRealtimeEvent,
+    url: customerEventUrl,
+  });
 
   async function createCaseAndNavigate(nextApplicant = workspace.applicant) {
     const summary = await workspace.createCase(nextApplicant);
@@ -161,6 +179,12 @@ function CustomerWorkspaceRoute() {
           </div>
         </div>
       </section>
+      <CustomerStatusChatDrawer
+        api={api}
+        caseId={loadedCaseId}
+        activeStage={workspace.activeStage}
+      />
+      <ToastRegion messages={messages} />
     </BankSiteShell>
   );
 }
@@ -170,8 +194,24 @@ function OfficerInboxRoute() {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = normalizeOfficerTab(searchParams.get('tab'));
   const status: OfficerTaskStatus = activeTab === 'completed' ? 'completed' : 'pending';
-  const { tasks, isLoading, errorMessage, refetch } = useOfficerTasks(status);
+  const api = useMemo(() => new ArcBridgeApi(), []);
+  const { messages, showToast } = useToastMessages();
+  const { tasks, isLoading, errorMessage, refetch } = useOfficerTasks(status, api);
   const visibleTasks = activeTab === 'hold' ? [] : tasks;
+  const handleOfficerRealtimeEvent = useCallback((event: { event_type: string }) => {
+    void refetch();
+    if (event.event_type === 'officer_task_created') {
+      showToast('새 담당자 검토 업무가 도착했습니다.');
+      return;
+    }
+    showToast('담당자 업무 상태가 업데이트되었습니다.');
+  }, [refetch, showToast]);
+
+  useRealtimeEvents({
+    eventTypes: ['officer_task_created', 'officer_task_resolved'],
+    onEvent: handleOfficerRealtimeEvent,
+    url: api.eventStreamUrl('/events/officer'),
+  });
 
   function selectTab(tab: OfficerTab) {
     setSearchParams(tab === 'pending' ? {} : { tab });
@@ -249,6 +289,7 @@ function OfficerInboxRoute() {
           ))}
         </div>
       </section>
+      <ToastRegion messages={messages} />
     </main>
   );
 }

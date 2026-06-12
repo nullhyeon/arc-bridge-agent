@@ -115,6 +115,43 @@ describe('ArcBridgeApi', () => {
     );
   });
 
+  it('builds event stream urls without calling fetch', () => {
+    const fetchMock = vi.fn();
+    const api = new ArcBridgeApi('/api', fetchMock as unknown as typeof fetch);
+
+    expect(api.eventStreamUrl('/events/officer')).toBe('/api/events/officer');
+    expect(api.eventStreamUrl('/events/customer/case-1')).toBe('/api/events/customer/case-1');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends and lists customer status chat messages', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        case_id: 'case-1',
+        question: '왜 심사 대기인가요?',
+        answer: '현재 담당자 검토 상태입니다.',
+        current_status: {
+          run_status: 'waiting_human',
+          onboarding_status: 'OFFICER_DECISION_PENDING',
+          gate_type: 'onboarding_officer_decision',
+        },
+        sources: ['case_state'],
+        suggested_actions: ['담당자 검토 결과를 기다려 주세요.'],
+        prohibited_decision_claims: [],
+      }),
+    });
+    const api = new ArcBridgeApi('/api', fetchMock as unknown as typeof fetch);
+
+    await api.createCustomerChatMessage('case-1', '왜 심사 대기인가요?');
+    await api.listCustomerChatMessages('case-1');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/customer/case-1/messages');
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/chat/customer/case-1/messages');
+    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ method: 'GET' }));
+  });
+
   it('binds the default browser fetch implementation', async () => {
     const fetchMock = vi.fn(function (this: unknown) {
       if (this !== globalThis) {
