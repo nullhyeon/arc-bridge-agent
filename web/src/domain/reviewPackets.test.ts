@@ -27,7 +27,9 @@ describe('demo review packets', () => {
       expect(packet.facts.length).toBeGreaterThan(0);
       expect(packet.findings.length).toBeGreaterThan(0);
       expect(packet.policyRefs.length).toBeGreaterThan(0);
+      expect(packet.policyRefs.every((policyRef) => policyRef.checkpoints.length > 0)).toBe(true);
       expect(packet.agentExplanation).toBeTruthy();
+      expect(packet.agentExplanation).not.toMatch(/Rule Engine|Policy RAG|LLM Evidence|Human Gate|Agent는/);
     }
   });
 

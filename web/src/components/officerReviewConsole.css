@@ -97,6 +97,29 @@
   background: #ffffff;
 }
 
+.officer-highlight-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+  border-bottom: 1px solid var(--jb-border);
+  background: #f8fbff;
+  padding: 16px 24px;
+}
+
+.officer-highlight-strip strong {
+  color: var(--jb-navy);
+  font-size: 17px;
+}
+
+.officer-highlight-strip p {
+  max-width: 820px;
+  margin: 0;
+  color: var(--jb-text-muted);
+  line-height: 1.55;
+}
+
 .officer-summary-card--risk {
   border-color: rgba(183, 121, 31, 0.34);
 }
@@ -400,16 +423,36 @@
   padding: 14px;
 }
 
-.review-evidence-table,
-.review-policy-table {
+.review-evidence-stack,
+.review-policy-card-list {
+  display: grid;
+  gap: 10px;
+}
+
+.review-evidence-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-evidence-counts span {
+  border: 1px solid var(--jb-border);
+  border-radius: 999px;
+  background: #f8fafd;
+  color: var(--jb-navy);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.review-evidence-table {
   display: grid;
   overflow-x: auto;
   border: 1px solid var(--jb-border);
   border-radius: 8px;
 }
 
-.review-evidence-row,
-.review-policy-row {
+.review-evidence-row {
   display: grid;
   gap: 10px;
   align-items: start;
@@ -426,17 +469,11 @@
   grid-template-columns: 0.75fr 1fr 1fr 0.65fr 2fr;
 }
 
-.review-policy-row {
-  grid-template-columns: 0.95fr 1.25fr 2.2fr;
-}
-
-.review-evidence-row:first-child,
-.review-policy-row:first-child {
+.review-evidence-row:first-child {
   border-top: 0;
 }
 
-.review-evidence-row--header,
-.review-policy-row--header {
+.review-evidence-row--header {
   background: #f4f7fb;
   color: #536176;
   font-size: 12px;
@@ -449,6 +486,50 @@
 
 .review-evidence-row--review {
   background: #fffdf5;
+}
+
+.review-policy-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #fff;
+  padding: 14px;
+}
+
+.review-policy-card > span {
+  color: var(--jb-blue);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.review-policy-card h3 {
+  margin: 0;
+  color: var(--jb-navy);
+  font-size: 15px;
+}
+
+.review-policy-card p,
+.review-policy-card li {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.review-policy-card p {
+  margin: 0;
+}
+
+.review-policy-card strong {
+  color: var(--jb-navy);
+  font-size: 13px;
+}
+
+.review-policy-card ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
 }
 
 .officer-support-memo {
@@ -528,6 +609,38 @@
   gap: 8px;
   margin: 10px 0 0;
   padding-left: 18px;
+}
+
+.officer-modal-consequence,
+.officer-modal-preview,
+.officer-modal-checklist {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  background: #f8fbff;
+  padding: 12px;
+}
+
+.officer-modal-consequence p,
+.officer-modal-preview p {
+  margin: 0;
+}
+
+.officer-modal-checklist {
+  background: #fff;
+}
+
+.officer-modal-checklist legend {
+  color: var(--jb-navy);
+  font-weight: 900;
+}
+
+.officer-modal-checklist label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 
 .officer-modal-actions {

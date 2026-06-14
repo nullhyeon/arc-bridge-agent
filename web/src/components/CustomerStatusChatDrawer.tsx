@@ -1,39 +1,36 @@
-import { MessageCircle, SendHorizontal, X } from 'lucide-react';
+import { CircleHelp, SendHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ArcBridgeApi } from '../api/client';
 import type { CustomerChatResponse } from '../api/types';
-import type { JourneyStage } from '../domain/journey';
+import { journeyStagesForLanguage, type JourneyStage } from '../domain/journey';
+import type { CustomerLanguage } from '../domain/language';
+import { customerStatusChatCopy, customerStatusChatStagePrompts } from './customerStatusChatCopy';
 
 type CustomerChatApi = Pick<ArcBridgeApi, 'createCustomerChatMessage' | 'listCustomerChatMessages'>;
-
-const stagePrompts: Record<JourneyStage, readonly string[]> = {
-  case_setup: ['어떤 정보가 필요한가요?'],
-  document_upload: ['어떤 서류를 올려야 하나요?', '문서 업로드 후 무엇이 진행되나요?'],
-  onboarding_review: ['왜 심사 대기인가요?', '제가 준비할 수 있는 서류가 있나요?'],
-  limited_account: ['제한계좌는 어떤 상태인가요?'],
-  banking: ['송금 전에 어떤 점을 확인하나요?'],
-  transfer_review: ['왜 송금이 보류되었나요?', '보증금 송금에 필요한 서류가 있나요?'],
-  arc_upload: ['ARC 등록 후 무엇이 바뀌나요?'],
-  conversion_review: ['일반계좌 전환은 왜 검토 중인가요?'],
-  completed: ['현재 처리가 완료된 건가요?'],
-};
 
 export function CustomerStatusChatDrawer({
   api,
   caseId,
   activeStage,
+  language = 'ko',
 }: {
   api: CustomerChatApi;
   caseId?: string;
   activeStage: JourneyStage;
+  language?: CustomerLanguage;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<CustomerChatResponse[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const prompts = useMemo(() => stagePrompts[activeStage], [activeStage]);
+  const copy = customerStatusChatCopy[language];
+  const prompts = customerStatusChatStagePrompts[language][activeStage];
+  const currentStageLabel = useMemo(
+    () => journeyStagesForLanguage(language).find((stage) => stage.id === activeStage)?.label ?? activeStage,
+    [activeStage, language],
+  );
 
   useEffect(() => {
     if (!isOpen || !caseId) return;
@@ -46,13 +43,13 @@ export function CustomerStatusChatDrawer({
       })
       .catch((error: unknown) => {
         if (isCurrent) {
-          setErrorMessage(error instanceof Error ? error.message : '대화 내역을 불러오지 못했습니다.');
+          setErrorMessage(error instanceof Error ? error.message : copy.historyError);
         }
       });
     return () => {
       isCurrent = false;
     };
-  }, [api, caseId, isOpen]);
+  }, [api, caseId, copy.historyError, isOpen]);
 
   if (!caseId) return null;
 
@@ -66,7 +63,7 @@ export function CustomerStatusChatDrawer({
       setMessages((currentMessages) => [...currentMessages, response]);
       setInputValue('');
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : '답변을 생성하지 못했습니다.');
+      setErrorMessage(error instanceof Error ? error.message : copy.answerError);
     } finally {
       setIsSending(false);
     }
@@ -83,38 +80,44 @@ export function CustomerStatusChatDrawer({
         className="customer-chat__launcher"
         type="button"
         onClick={() => setIsOpen(true)}
-        aria-label="궁금한 점"
+        aria-label={copy.launcher}
       >
-        <MessageCircle size={18} aria-hidden="true" />
-        궁금한 점
+        <CircleHelp size={17} aria-hidden="true" />
+        <span>{copy.launcher}</span>
       </button>
       {isOpen ? (
-        <section className="customer-chat__drawer" aria-label="고객 상태 챗봇">
+        <section className="customer-chat__drawer" aria-label={copy.drawerLabel}>
           <header>
-            <div>
-              <span>현재 상태 기준</span>
-              <h2>궁금한 점</h2>
-            </div>
-            <button type="button" onClick={() => setIsOpen(false)} aria-label="닫기">
+            <h2>{copy.title}</h2>
+            <button type="button" onClick={() => setIsOpen(false)} aria-label={copy.close}>
               <X size={18} aria-hidden="true" />
             </button>
           </header>
-          <div className="customer-chat__prompts" aria-label="추천 질문">
-            {prompts.map((prompt) => (
-              <button
-                type="button"
-                key={prompt}
-                onClick={() => void sendQuestion(prompt)}
-                disabled={isSending}
-              >
-                {prompt}
-              </button>
-            ))}
+          <div className="customer-chat__stage-strip" aria-label={copy.currentStageLabel}>
+            <span>{copy.currentStageLabel}</span>
+            <strong>{currentStageLabel}</strong>
           </div>
-          <div className="customer-chat__messages" aria-live="polite">
-            {messages.length === 0 ? (
-              <p>현재 진행 상태에 대해 물어보세요.</p>
-            ) : null}
+          <section className="customer-chat__prompts" aria-label={copy.promptLabel}>
+            <h3>{copy.promptLabel}</h3>
+            <div>
+              {prompts.map((prompt) => (
+                <button
+                  type="button"
+                  key={prompt}
+                  onClick={() => void sendQuestion(prompt)}
+                  disabled={isSending}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </section>
+          <div
+            className={`customer-chat__messages${messages.length === 0 ? ' customer-chat__messages--empty' : ''}`}
+            role="log"
+            aria-live="polite"
+            aria-label={copy.messagesLabel}
+          >
             {messages.map((message) => (
               <article key={message.message_id}>
                 <strong>{message.question}</strong>
@@ -131,17 +134,18 @@ export function CustomerStatusChatDrawer({
           </div>
           {errorMessage ? <p className="customer-chat__error">{errorMessage}</p> : null}
           <form onSubmit={handleSubmit}>
-            <label htmlFor="customer-chat-input">질문 입력</label>
+            <p className="customer-chat__privacy">{copy.privacyNotice}</p>
+            <label htmlFor="customer-chat-input">{copy.inputLabel}</label>
             <div>
               <input
                 id="customer-chat-input"
                 value={inputValue}
                 onChange={(event) => setInputValue(event.target.value)}
-                placeholder="현재 상태가 궁금해요"
+                placeholder={copy.placeholder}
               />
               <button type="submit" disabled={isSending || !inputValue.trim()}>
                 <SendHorizontal size={16} aria-hidden="true" />
-                보내기
+                {copy.send}
               </button>
             </div>
           </form>

@@ -22,6 +22,7 @@ export interface ReviewPacketPolicyRef {
   readonly refId: string;
   readonly title: string;
   readonly excerpt: string;
+  readonly checkpoints: readonly string[];
 }
 
 export interface ReviewPacketFact {

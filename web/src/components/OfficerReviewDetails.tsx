@@ -80,46 +80,63 @@ function DetailAccordion({
 }
 
 function EvidenceMatrix({ rows }: { rows: readonly ReviewEvidenceRow[] }) {
+  const counts = countEvidenceRows(rows);
+
   return (
-    <div className="review-evidence-table" role="table" aria-label="전체 근거 항목">
-      <div className="review-evidence-row review-evidence-row--header" role="row">
-        <span role="columnheader">구분</span>
-        <span role="columnheader">항목</span>
-        <span role="columnheader">값</span>
-        <span role="columnheader">상태</span>
-        <span role="columnheader">근거 설명</span>
+    <div className="review-evidence-stack">
+      <div className="review-evidence-counts" aria-label="근거 상태 요약">
+        <span>정상 {counts.pass}</span>
+        <span>확인 필요 {counts.review}</span>
+        <span>위험 {counts.risk}</span>
       </div>
-      {rows.map((row) => (
-        <div className={`review-evidence-row review-evidence-row--${row.status}`} key={row.label} role="row">
-          <span role="cell">{evidenceKindLabel(row.kind)}</span>
-          <span role="cell">{row.label}</span>
-          <span role="cell">{row.kind === 'fact' ? row.value : '-'}</span>
-          <span className={`review-evidence-status review-evidence-status--${row.status}`} role="cell">
-            {reviewStatusLabel(row.status)}
-          </span>
-          <span role="cell">{row.detail}</span>
+      <div className="review-evidence-table" role="table" aria-label="전체 근거 항목">
+        <div className="review-evidence-row review-evidence-row--header" role="row">
+          <span role="columnheader">구분</span>
+          <span role="columnheader">항목</span>
+          <span role="columnheader">값</span>
+          <span role="columnheader">상태</span>
+          <span role="columnheader">근거 설명</span>
         </div>
-      ))}
+        {rows.map((row) => (
+          <div className={`review-evidence-row review-evidence-row--${row.status}`} key={row.label} role="row">
+            <span role="cell">{evidenceKindLabel(row.kind)}</span>
+            <span role="cell">{row.label}</span>
+            <span role="cell">{row.kind === 'fact' ? row.value : '-'}</span>
+            <span className={`review-evidence-status review-evidence-status--${row.status}`} role="cell">
+              {reviewStatusLabel(row.status)}
+            </span>
+            <span role="cell">{row.detail}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 function PolicyList({ policyRefs }: { policyRefs: readonly ReviewPacketPolicyRef[] }) {
   return (
-    <div className="review-policy-table" role="table" aria-label="정책 근거 후보">
-      <div className="review-policy-row review-policy-row--header" role="row">
-        <span role="columnheader">참조 ID</span>
-        <span role="columnheader">정책 제목 후보</span>
-        <span role="columnheader">관련 발췌</span>
-      </div>
+    <div className="review-policy-card-list" aria-label="정책 근거 후보">
       {policyRefs.map((policyRef) => (
-        <div className="review-policy-row" key={policyRef.refId} role="row">
-          <span role="cell">{policyRef.refId}</span>
-          <span role="cell">{policyRef.title}</span>
-          <span role="cell">{policyRef.excerpt}</span>
-        </div>
+        <article className="review-policy-card" key={policyRef.refId}>
+          <span>{policyRef.refId}</span>
+          <h3>{policyRef.title}</h3>
+          <p>{policyRef.excerpt}</p>
+          <strong>담당자 체크포인트</strong>
+          <ul>
+            {policyRef.checkpoints.map((checkpoint) => (
+              <li key={checkpoint}>{checkpoint}</li>
+            ))}
+          </ul>
+        </article>
       ))}
     </div>
+  );
+}
+
+function countEvidenceRows(rows: readonly ReviewEvidenceRow[]) {
+  return rows.reduce(
+    (counts, row) => ({ ...counts, [row.status]: counts[row.status] + 1 }),
+    { pass: 0, review: 0, risk: 0 },
   );
 }
 

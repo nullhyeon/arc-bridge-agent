@@ -1,11 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import type { BankingTransactionResponse } from '../api/types';
-import { stageFromSnapshot } from './journey';
+import { journeyStages, journeyStagesForLanguage, stageFromSnapshot } from './journey';
 import { requiredDocumentsForPlaybook } from './playbooks';
 import { bankingPresets } from './presets';
 import { buildTimeline } from './timeline';
 
 describe('demo domain', () => {
+  it('uses customer-facing journey labels', () => {
+    expect(journeyStages.map((stage) => stage.label)).toEqual([
+      '고객정보',
+      '서류 제출',
+      '서류 확인 중',
+      '제한계좌',
+      '입금/송금',
+      '송금 확인',
+      'ARC 등록',
+      '일반계좌 전환',
+      '완료',
+    ]);
+  });
+
+  it('supports English and Chinese journey labels', () => {
+    expect(journeyStagesForLanguage('en').map((stage) => stage.label)).toEqual([
+      'Customer info',
+      'Documents',
+      'Under review',
+      'Limited account',
+      'Banking',
+      'Transfer check',
+      'ARC upload',
+      'Account conversion',
+      'Complete',
+    ]);
+    expect(journeyStagesForLanguage('zh').map((stage) => stage.label)).toEqual([
+      '客户信息',
+      '资料提交',
+      '审核中',
+      '限制账户',
+      '存取汇款',
+      '汇款确认',
+      'ARC 登记',
+      '普通账户转换',
+      '完成',
+    ]);
+  });
+
   it('returns required document slots for student and foreign worker', () => {
     expect(requiredDocumentsForPlaybook('student').map((item) => item.documentType)).toEqual([
       'passport',

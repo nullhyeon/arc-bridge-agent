@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -13,14 +13,16 @@ describe('App', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
   });
 
-  it('starts from a JB은행 service hub instead of the runtime journey', () => {
+  it('starts from a customer language entry screen instead of the runtime journey', () => {
     render(<App />);
 
-    expect(screen.getByText('JB은행')).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'JB은행 주요 메뉴' })).toHaveTextContent('My뱅킹');
-    expect(screen.getByRole('button', { name: /외국인 금융정착/ })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '고객정보' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Case journey')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '서비스 언어를 선택해 주세요' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '한국어' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'English' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '中文' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /외국인 금융정착/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '신청 정보 확인' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('서비스 진행 현황')).not.toBeInTheDocument();
     expect(screen.queryByText('전북은행 Agent Runtime')).not.toBeInTheDocument();
   });
 
@@ -28,13 +30,71 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
 
+    await user.click(screen.getByRole('button', { name: '시작하기' }));
     await user.click(screen.getByRole('button', { name: /외국인 금융정착/ }));
 
     expect(screen.getByText('개인 > My뱅킹 > 외국인 금융정착')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '외국인 금융정착' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '고객정보' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Case journey')).toBeInTheDocument();
-    expect(screen.queryByText('전북은행 Agent Runtime')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '신청 정보 입력' })).toBeInTheDocument();
+    expect(screen.getByLabelText('서비스 진행 현황')).toBeInTheDocument();
+    expect(screen.queryByText('Agent Runtime 내장 서비스')).not.toBeInTheDocument();
+    expect(screen.queryByText('Playbook')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Case /)).not.toBeInTheDocument();
+    expect(screen.queryByText('Customer View')).not.toBeInTheDocument();
+  });
+
+  it('starts a fresh customer application even when an old active case is stored', async () => {
+    window.localStorage.setItem('arc-bridge-customer-language', 'ko');
+    window.localStorage.setItem('arcBridge.activeCaseId', 'case-old-arc');
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /외국인 금융정착/ }));
+
+    await waitFor(() => expect(window.location.pathname).toBe('/customer'));
+    expect(window.localStorage.getItem('arcBridge.activeCaseId')).toBeNull();
+    expect(screen.getByRole('heading', { name: '신청 정보 입력' })).toBeInTheDocument();
+  });
+
+  it('continues from customer application input to application confirmation', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: '시작하기' }));
+    await user.click(screen.getByRole('button', { name: /외국인 금융정착/ }));
+    await user.clear(screen.getByLabelText('영문 이름'));
+    await user.type(screen.getByLabelText('영문 이름'), 'Li Mei');
+    await user.click(screen.getByLabelText('주거 보증금 송금 준비'));
+    await user.click(screen.getByRole('button', { name: '입력 내용 확인' }));
+
+    expect(screen.getByRole('heading', { name: '신청 정보 확인' })).toBeInTheDocument();
+    expect(screen.getByText('Li Mei')).toBeInTheDocument();
+    expect(screen.getByText('등록금 납부 준비')).toBeInTheDocument();
+    expect(screen.queryByText('주거 보증금 송금 준비')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '수정하기' })).toBeInTheDocument();
+  });
+
+  it('shows the English service hub after English language start', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('radio', { name: 'English' }));
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+
+    expect(screen.getByRole('heading', { name: 'Easy banking for everyone, with JB Bank' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Foreign Resident Banking/ })).toBeInTheDocument();
+  });
+
+  it('shows the Chinese service hub after Chinese language start', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('radio', { name: '中文' }));
+    await user.click(screen.getByRole('button', { name: '开始' }));
+
+    expect(screen.getByRole('heading', { name: '人人都能轻松使用的金融服务，尽在 JB银行' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /外国人金融安居/ })).toBeInTheDocument();
   });
 
   it('renders the officer inbox route without the customer journey rail', async () => {
@@ -64,8 +124,11 @@ describe('App', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: '담당자 업무함' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: '송금 사전심사' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Case journey')).not.toBeInTheDocument();
+    expect(await screen.findByText('송금 사전심사')).toBeInTheDocument();
+    expect(screen.getByText('업무 유형')).toBeInTheDocument();
+    expect(screen.getByText('SLA')).toBeInTheDocument();
+    expect(screen.getByText('필요 조치')).toBeInTheDocument();
+    expect(screen.queryByLabelText('서비스 진행 현황')).not.toBeInTheDocument();
   });
 
   it('refreshes the officer inbox from realtime events without pressing refresh', async () => {
@@ -114,7 +177,7 @@ describe('App', () => {
       });
     });
 
-    expect(await screen.findByRole('heading', { name: '송금 사전심사' })).toBeInTheDocument();
+    expect(await screen.findByText('송금 사전심사')).toBeInTheDocument();
     expect(screen.getByText('새 담당자 검토 업무가 도착했습니다.')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -171,7 +234,10 @@ describe('App', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: '온보딩 심사 대기' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '거주증빙 원본 확인 중' })).toBeInTheDocument();
+    expect(screen.getByText('지금은 추가 입력 없이 담당자 확인을 기다리는 단계입니다.')).toBeInTheDocument();
+    expect(screen.queryByText('상태 새로고침')).not.toBeInTheDocument();
+    expect(screen.queryByText('업무 ID')).not.toBeInTheDocument();
     expect(FakeEventSource.instances[0].url).toBe('/api/events/customer/case-1');
 
     act(() => {
@@ -185,7 +251,7 @@ describe('App', () => {
       });
     });
 
-    expect(await screen.findByRole('heading', { name: '문서 업로드/파싱' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '서류 제출' })).toBeInTheDocument();
     expect(screen.getByText('심사 상태가 업데이트되었습니다.')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/cases/case-1', expect.objectContaining({ method: 'GET' }));
   });

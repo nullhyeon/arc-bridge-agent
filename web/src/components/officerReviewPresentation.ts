@@ -14,6 +14,8 @@ export interface OfficerReviewCopy {
   readonly title: string;
   readonly badge: string;
   readonly stateLabel: string;
+  readonly highlightTitle: string;
+  readonly highlightDescription: string;
   readonly customerName: string;
   readonly workId: string;
   readonly receivedAtLabel: string;
@@ -49,6 +51,8 @@ const OFFICER_REVIEW_COPY = {
     title: '온보딩 심사 패킷',
     badge: '담당자 확인 필요',
     stateLabel: '담당자 확인 필요',
+    highlightTitle: '거주증빙 원본 확인 필요',
+    highlightDescription: '고객 정보와 체류 목적은 대체로 일치하지만 제한계좌 발급 전 거주증빙 원본 유효성을 확인해야 합니다.',
     customerName: 'WEI ZHANG',
     workId: 'ONB-019',
     receivedAtLabel: '2026.06.10 09:18',
@@ -88,6 +92,8 @@ const OFFICER_REVIEW_COPY = {
     title: '송금 사전심사 패킷',
     badge: '송금 실행 전 보류',
     stateLabel: '송금 실행 전 보류',
+    highlightTitle: '8,000,000 KRW / 한도 3,000,000 KRW / 실행 전 보류',
+    highlightDescription: '보증금 송금 요청은 한도를 초과해 거래 실행 전 상태로 멈춰 있으며 담당자 확인 후 처리됩니다.',
     customerName: 'WEI ZHANG',
     workId: 'TX-007',
     receivedAtLabel: '2026.06.10 14:22',
@@ -134,6 +140,8 @@ const OFFICER_REVIEW_COPY = {
     title: '일반계좌 전환 패킷',
     badge: '전환 승인 검토',
     stateLabel: '전환 승인 검토',
+    highlightTitle: 'ARC 원본 및 기존 고객정보 동일성 확인',
+    highlightDescription: 'ARC 영문명, 생년월일, 기존 제한계좌 상태를 비교한 뒤 일반계좌 전환 여부를 결정합니다.',
     customerName: 'WEI ZHANG',
     workId: 'ARC-014',
     receivedAtLabel: '2026.06.10 16:40',

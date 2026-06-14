@@ -21,6 +21,8 @@ describe('OfficerReviewPanel', () => {
       expect(screen.getByText('확인 태그')).toBeInTheDocument();
       expect(screen.getByText('핵심 검토 항목')).toBeInTheDocument();
       expect(screen.getByText('제출 문서')).toBeInTheDocument();
+      expect(screen.getByText(/정상 \d/)).toBeInTheDocument();
+      expect(screen.getByText(/확인 필요 \d/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /전체 근거 항목/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /정책 근거 후보/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /심사 보조 메모/ })).toBeInTheDocument();
@@ -44,7 +46,7 @@ describe('OfficerReviewPanel', () => {
 
     expect(screen.getByText('온보딩 심사 패킷')).toBeInTheDocument();
     expect(screen.getByText('담당자 확인 필요')).toBeInTheDocument();
-    expect(screen.getByText(/거주증빙 원본 확인 필요/)).toBeInTheDocument();
+    expect(screen.getAllByText(/거주증빙 원본 확인 필요/).length).toBeGreaterThan(0);
     expect(screen.getByText('RESIDENCE_PROOF_REVIEW')).toBeInTheDocument();
     expect(screen.getByText('customer-passport-upload.pdf')).toBeInTheDocument();
     expect(screen.getByText('customer-residence-upload.pdf')).toBeInTheDocument();
@@ -60,6 +62,7 @@ describe('OfficerReviewPanel', () => {
 
     expect(screen.getByText('송금 사전심사 패킷')).toBeInTheDocument();
     expect(screen.getByText('송금 실행 전 보류')).toBeInTheDocument();
+    expect(screen.getByText('8,000,000 KRW / 한도 3,000,000 KRW / 실행 전 보류')).toBeInTheDocument();
     expect(screen.getAllByText(/8,000,000 KRW/).length).toBeGreaterThan(0);
     expect(screen.getByText('Park Jisoo')).toBeInTheDocument();
     expect(screen.getByText('LESSOR_ACCOUNT_UNVERIFIED')).toBeInTheDocument();
@@ -93,10 +96,12 @@ describe('OfficerReviewPanel', () => {
 
     await user.click(screen.getByRole('button', { name: /정책 근거 후보/ }));
     expect(screen.getByText('settlement_transaction_review_policy#TX-007')).toBeInTheDocument();
+    expect(screen.getAllByText('담당자 체크포인트').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('button', { name: /심사 보조 메모/ }));
     expect(screen.queryByText('settlement_transaction_review_policy#TX-007')).not.toBeInTheDocument();
-    expect(screen.getByText(/Rule Engine은 송금 금액이 제한계좌 일일 한도를 초과/)).toBeInTheDocument();
+    expect(screen.getByText(/자동 검토는 송금 금액이 제한계좌 일일 한도를 초과/)).toBeInTheDocument();
+    expect(screen.queryByText(/Rule Engine|Policy RAG|LLM Evidence|Human Gate|Agent는/)).not.toBeInTheDocument();
   });
 
   it('confirms approval in a modal before calling the approve handler', async () => {
@@ -108,11 +113,30 @@ describe('OfficerReviewPanel', () => {
 
     const dialog = screen.getByRole('dialog', { name: '승인 처리' });
     expect(within(dialog).getByText(/이 업무를 승인하시겠습니까/)).toBeInTheDocument();
+    expect(within(dialog).getByText('결정 후 상태 변화')).toBeInTheDocument();
+    expect(within(dialog).getByText('고객 안내 문구 미리보기')).toBeInTheDocument();
     expect(onApprove).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole('button', { name: '승인 확정' }));
 
     expect(onApprove).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps supplement and reject modals as non-approval actions', async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn();
+    renderPanel('transaction_exception_review', onboardingDocuments, onApprove);
+
+    await user.click(screen.getByRole('button', { name: '보완 요청' }));
+    expect(screen.getByRole('dialog', { name: '보완 요청' })).toBeInTheDocument();
+    expect(screen.getByText('고객에게 요청할 항목')).toBeInTheDocument();
+    expect(screen.getByText('고객 안내 문구 미리보기')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '확인' }));
+
+    await user.click(screen.getByRole('button', { name: '거절' }));
+    expect(screen.getByRole('dialog', { name: '거절 처리' })).toBeInTheDocument();
+    expect(screen.getByText('거절 사유 후보')).toBeInTheDocument();
+    expect(onApprove).not.toHaveBeenCalled();
   });
 });
 

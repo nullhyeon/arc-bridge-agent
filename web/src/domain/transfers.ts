@@ -1,4 +1,5 @@
 import type { TransferRequest } from '../api/client';
+import type { CustomerLanguage } from './language';
 
 export type TransferPurposeId = 'tuition' | 'housing_deposit' | 'living_expense' | 'other';
 
@@ -19,8 +20,35 @@ export const transferPurposeOptions: Array<{ id: TransferPurposeId; label: strin
   { id: 'other', label: '기타' },
 ];
 
-export function transferPurposeLabel(purposeId?: string | null) {
-  return transferPurposeOptions.find((option) => option.id === purposeId)?.label ?? '기타';
+const transferPurposeLabels = {
+  ko: {
+    tuition: '등록금',
+    housing_deposit: '보증금',
+    living_expense: '생활비',
+    other: '기타',
+  },
+  en: {
+    tuition: 'Tuition',
+    housing_deposit: 'Housing deposit',
+    living_expense: 'Living expense',
+    other: 'Other',
+  },
+  zh: {
+    tuition: '学费',
+    housing_deposit: '保证金',
+    living_expense: '生活费',
+    other: '其他',
+  },
+} satisfies Record<CustomerLanguage, Record<TransferPurposeId, string>>;
+
+export function transferPurposeOptionsForLanguage(language: CustomerLanguage = 'ko') {
+  const labels = transferPurposeLabels[language];
+  return transferPurposeOptions.map((option) => ({ ...option, label: labels[option.id] }));
+}
+
+export function transferPurposeLabel(purposeId?: string | null, language: CustomerLanguage = 'ko') {
+  const match = transferPurposeOptionsForLanguage(language).find((option) => option.id === purposeId);
+  return match?.label ?? transferPurposeLabels[language].other;
 }
 
 export function buildTransferRequest(input: BankingTransferInput): TransferRequest {

@@ -1,12 +1,15 @@
 import { ArrowLeft, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import type { BankingAccountResponse, BankingTransactionResponse, GateResponse } from '../api/types';
+import { displayAccountNumber } from '../domain/accountDisplay';
+import type { CustomerLanguage } from '../domain/language';
 import type { BankingTransferInput, TransferPurposeId } from '../domain/transfers';
-import { transferPurposeLabel, transferPurposeOptions } from '../domain/transfers';
+import { transferPurposeLabel, transferPurposeOptionsForLanguage } from '../domain/transfers';
+import { TransferAccountSummary } from './TransferAccountSummary';
+import { buildTransferInput, formatMoney, isGateResponse } from './transferSlideOverHelpers';
+import { bankOptions, transferCopy } from './transferSlideOverCopy';
 
 type TransferStep = 'form' | 'confirm' | 'success' | 'review';
-
-const bankOptions = ['전북은행', '국민은행', '신한은행', '하나은행', '우리은행', '카카오뱅크', '토스뱅크'];
 
 export function TransferSlideOver({
   account,
@@ -15,6 +18,7 @@ export function TransferSlideOver({
   onClose,
   onSubmit,
   onReviewRequired,
+  language = 'ko',
 }: {
   account: BankingAccountResponse;
   accountStatus: 'limited' | 'standard';
@@ -22,9 +26,13 @@ export function TransferSlideOver({
   onClose: () => void;
   onSubmit: (input: BankingTransferInput) => Promise<BankingTransactionResponse | void> | BankingTransactionResponse | void;
   onReviewRequired?: (gate: GateResponse) => void;
+  language?: CustomerLanguage;
 }) {
+  const copy = transferCopy[language];
+  const banks = bankOptions[language];
+  const purposeOptions = transferPurposeOptionsForLanguage(language);
   const [step, setStep] = useState<TransferStep>('form');
-  const [bankName, setBankName] = useState('전북은행');
+  const [bankName, setBankName] = useState(banks[0]);
   const [accountNumber, setAccountNumber] = useState('');
   const [payeeName, setPayeeName] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -32,7 +40,7 @@ export function TransferSlideOver({
   const [senderMemo, setSenderMemo] = useState('');
   const [receiverMemo, setReceiverMemo] = useState('');
   const [isSubmitting, setSubmitting] = useState(false);
-  const transferInput = buildInput({
+  const transferInput = buildTransferInput({
     bankName,
     accountNumber,
     payeeName,
@@ -63,14 +71,14 @@ export function TransferSlideOver({
 
   return (
     <div className="transfer-overlay">
-      <button className="transfer-backdrop" aria-label="송금 창 닫기" type="button" onClick={onClose} />
+      <button className="transfer-backdrop" aria-label={copy.closePanel} type="button" onClick={onClose} />
       <aside className="transfer-panel" role="dialog" aria-modal="true" aria-labelledby="transfer-panel-title">
         <div className="transfer-panel-header">
           <div>
-            <p className="eyebrow">Transfer</p>
-            <h2 id="transfer-panel-title">송금하기</h2>
+            <p className="eyebrow">{copy.eyebrow}</p>
+            <h2 id="transfer-panel-title">{copy.title}</h2>
           </div>
-          <button className="icon-button" aria-label="닫기" type="button" onClick={onClose}>
+          <button className="icon-button" aria-label={copy.close} type="button" onClick={onClose}>
             <X size={18} aria-hidden="true" />
           </button>
         </div>
@@ -83,14 +91,14 @@ export function TransferSlideOver({
               if (canContinue) setStep('confirm');
             }}
           >
-            <AccountSummary account={account} accountStatus={accountStatus} />
+            <TransferAccountSummary account={account} accountStatus={accountStatus} copy={copy} language={language} />
 
             <section className="transfer-section">
-              <h3>받는 분</h3>
+              <h3>{copy.payeeSection}</h3>
               <label className="transfer-field">
-                <span>은행 선택</span>
+                <span>{copy.bankSelect}</span>
                 <select value={bankName} onChange={(event) => setBankName(event.target.value)}>
-                  {bankOptions.map((bank) => (
+                  {banks.map((bank) => (
                     <option key={bank} value={bank}>
                       {bank}
                     </option>
@@ -98,28 +106,29 @@ export function TransferSlideOver({
                 </select>
               </label>
               <label className="transfer-field">
-                <span>계좌번호</span>
+                <span>{copy.accountNumber}</span>
                 <input value={accountNumber} inputMode="numeric" onChange={(event) => setAccountNumber(event.target.value)} />
               </label>
               <label className="transfer-field">
-                <span>받는 분 이름</span>
+                <span>{copy.payeeName}</span>
                 <input value={payeeName} onChange={(event) => setPayeeName(event.target.value)} />
               </label>
             </section>
 
             <section className="transfer-section">
-              <h3>보낼 금액</h3>
+              <h3>{copy.amountSection}</h3>
               <label className="transfer-field transfer-field--amount">
-                <span>보낼 금액</span>
+                <span>{copy.amount}</span>
                 <input value={amountText} inputMode="numeric" onChange={(event) => setAmountText(event.target.value)} />
               </label>
-              <p className="transfer-helper">출금 가능 잔액 {formatMoney(account.balance, account.currency)}</p>
+              <p className="transfer-helper">{copy.withdrawableBalance} {formatMoney(account.balance, account.currency)}</p>
             </section>
 
             <section className="transfer-section">
-              <h3>송금 구분</h3>
+              <h3>{copy.purposeSection}</h3>
+              <p className="transfer-helper">{copy.purposeHelper}</p>
               <div className="transfer-purpose-options">
-                {transferPurposeOptions.map((option) => (
+                {purposeOptions.map((option) => (
                   <label key={option.id}>
                     <input
                       type="radio"
@@ -135,20 +144,20 @@ export function TransferSlideOver({
             </section>
 
             <section className="transfer-section">
-              <h3>통장 표시</h3>
+              <h3>{copy.memoSection}</h3>
               <label className="transfer-field">
-                <span>내 통장 표시</span>
+                <span>{copy.senderMemo}</span>
                 <input value={senderMemo} onChange={(event) => setSenderMemo(event.target.value)} />
               </label>
               <label className="transfer-field">
-                <span>받는 분 통장 표시</span>
+                <span>{copy.receiverMemo}</span>
                 <input value={receiverMemo} onChange={(event) => setReceiverMemo(event.target.value)} />
               </label>
             </section>
 
             <div className="transfer-panel-actions">
               <button className="primary-button" disabled={!canContinue || isBusy} type="submit">
-                다음
+                {copy.next}
               </button>
             </div>
           </form>
@@ -158,43 +167,43 @@ export function TransferSlideOver({
           <div className="transfer-confirmation">
             <button className="text-button" type="button" onClick={() => setStep('form')}>
               <ArrowLeft size={16} aria-hidden="true" />
-              이전
+              {copy.previous}
             </button>
-            <h3>송금 정보 확인</h3>
+            <h3>{copy.confirmTitle}</h3>
             <dl className="transfer-confirm-list">
               <div>
-                <dt>받는 분</dt>
+                <dt>{copy.payeeSection}</dt>
                 <dd>{transferInput.payeeName}</dd>
               </div>
               <div>
-                <dt>은행 / 계좌번호</dt>
+                <dt>{copy.bankAccount}</dt>
                 <dd>
                   {transferInput.bankName} {transferInput.accountNumber}
                 </dd>
               </div>
               <div>
-                <dt>보낼 금액</dt>
+                <dt>{copy.amount}</dt>
                 <dd>{formatMoney(transferInput.amount, account.currency)}</dd>
               </div>
               <div>
-                <dt>송금 구분</dt>
-                <dd>{transferPurposeLabel(transferInput.purposeId)}</dd>
+                <dt>{copy.purposeSection}</dt>
+                <dd>{transferPurposeLabel(transferInput.purposeId, language)}</dd>
               </div>
               <div>
-                <dt>출금계좌</dt>
-                <dd>{account.account_id}</dd>
+                <dt>{copy.withdrawAccount}</dt>
+                <dd>{displayAccountNumber(account.account_id)}</dd>
               </div>
               <div>
-                <dt>수수료</dt>
-                <dd>0원</dd>
+                <dt>{copy.fee}</dt>
+                <dd>{copy.freeFee}</dd>
               </div>
             </dl>
             <div className="transfer-panel-actions transfer-panel-actions--split">
               <button className="secondary-button" disabled={isSubmitting} type="button" onClick={() => setStep('form')}>
-                이전
+                {copy.previous}
               </button>
               <button className="primary-button" disabled={isSubmitting || isBusy} type="button" onClick={submitTransfer}>
-                송금하기
+                {copy.submit}
               </button>
             </div>
           </div>
@@ -203,10 +212,10 @@ export function TransferSlideOver({
         {step === 'success' && (
           <div className="transfer-result">
             <CheckCircle2 size={34} aria-hidden="true" />
-            <h3>송금이 완료되었습니다.</h3>
-            <p>거래내역에서 처리 결과를 확인할 수 있습니다.</p>
+            <h3>{copy.successTitle}</h3>
+            <p>{copy.successDescription}</p>
             <button className="primary-button" type="button" onClick={onClose}>
-              확인
+              {copy.confirm}
             </button>
           </div>
         )}
@@ -214,70 +223,25 @@ export function TransferSlideOver({
         {step === 'review' && (
           <div className="transfer-result transfer-result--review">
             <ShieldAlert size={34} aria-hidden="true" />
-            <h3>거래 확인이 필요합니다.</h3>
-            <p>입력하신 송금은 담당자 확인 후 처리됩니다.</p>
+            <h3>{copy.reviewTitle}</h3>
+            <p>{copy.reviewDescription}</p>
+            <dl className="transfer-review-summary">
+              <div>
+                <dt>{copy.amount}</dt>
+                <dd>{formatMoney(transferInput.amount, account.currency)}</dd>
+              </div>
+              <div>
+                <dt>{copy.payeeSection}</dt>
+                <dd>{transferInput.payeeName}</dd>
+              </div>
+              <div>
+                <dt>{copy.purposeSection}</dt>
+                <dd>{transferPurposeLabel(transferInput.purposeId, language)}</dd>
+              </div>
+            </dl>
           </div>
         )}
       </aside>
     </div>
-  );
-}
-
-function AccountSummary({
-  account,
-  accountStatus,
-}: {
-  account: BankingAccountResponse;
-  accountStatus: 'limited' | 'standard';
-}) {
-  return (
-    <section className="transfer-account-summary">
-      <span>출금계좌</span>
-      <strong>{accountStatus === 'standard' ? '일반계좌' : '제한계좌'}</strong>
-      <p>{account.account_id}</p>
-      <small>잔액 {formatMoney(account.balance, account.currency)}</small>
-    </section>
-  );
-}
-
-function buildInput({
-  bankName,
-  accountNumber,
-  payeeName,
-  amountText,
-  purposeId,
-  senderMemo,
-  receiverMemo,
-}: {
-  bankName: string;
-  accountNumber: string;
-  payeeName: string;
-  amountText: string;
-  purposeId: TransferPurposeId;
-  senderMemo: string;
-  receiverMemo: string;
-}): BankingTransferInput {
-  return {
-    bankName,
-    accountNumber: accountNumber.trim(),
-    payeeName: payeeName.trim(),
-    amount: Number(amountText.replace(/[^\d]/g, '')),
-    purposeId,
-    senderMemo: senderMemo.trim(),
-    receiverMemo: receiverMemo.trim(),
-  };
-}
-
-function formatMoney(amount: number, currency = 'KRW') {
-  return `${amount.toLocaleString()} ${currency}`;
-}
-
-function isGateResponse(value: unknown): value is GateResponse {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'gate_id' in value &&
-    'gate_type' in value &&
-    'status' in value
   );
 }

@@ -91,13 +91,15 @@ export const arcConversionReviewPacket = {
       refId: 'foreign_customer_identity_policy#ARC-001',
       title: '외국인등록증 기반 신원 재확인',
       excerpt: 'ARC 등록 후 여권 및 기존 고객정보와의 동일성, 체류정보, 문서 유효성을 재확인합니다.',
+      checkpoints: ['ARC 영문명과 기존 여권 정보 비교', '생년월일 및 체류 정보 원본 확인'],
     },
     {
       refId: 'limited_account_opening_policy#ACCT-004',
       title: '한도제한계좌 일반계좌 전환 기준',
       excerpt: '제한계좌 이용 이력과 신원 보강 자료가 충족되면 담당자 승인 절차를 거쳐 일반계좌 전환 후보가 됩니다.',
+      checkpoints: ['기존 제한계좌 상태 확인', '일반계좌 전환 후 상태 변경 조건 확인'],
     },
   ],
   agentExplanation:
-    'Agent는 ARC 파싱 결과를 기존 온보딩 evidence와 비교하고, Policy RAG 근거 후보를 붙여 담당자 검토 패킷을 구성했습니다. 이 단계에서도 LLM은 설명과 비교 요약만 제공하며 일반계좌 전환 결정은 담당자가 확정합니다.',
+    '자동 검토는 ARC 제출 정보와 기존 온보딩 기록의 동일성을 비교했습니다. 내부 규정 후보는 신원 재확인과 일반계좌 전환 기준을 제시합니다. 문서·거래 맥락 요약은 비교 결과를 정리하며 일반계좌 전환 확정은 담당자 결정으로 처리됩니다.',
 } satisfies DemoReviewPacket;

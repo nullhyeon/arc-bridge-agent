@@ -91,13 +91,15 @@ export const transactionExceptionReviewPacket = {
       refId: 'settlement_transaction_review_policy#TX-007',
       title: '정착금융 고액 보증금 송금 사전심사',
       excerpt: '보증금 송금이 한도를 초과하거나 증빙이 부족한 경우 거래 실행 전 담당자 검토 상태로 유지합니다.',
+      checkpoints: ['한도 초과 거래가 실행 전 보류 대상인지 확인', '임대차계약서와 계좌 증빙 충족성 확인'],
     },
     {
       refId: 'lessor_account_verification_policy#DOC-014',
       title: '임대인 계좌 소유 확인 기준',
       excerpt: '보증금 목적 송금에서 임대인 계좌의 소유 확인 문서가 없으면 거래 실행 전 담당자 확인 대상으로 분류합니다.',
+      checkpoints: ['수취인과 계약상 임대인 동일성 확인', '계좌 명의 확인 문서 존재 여부 확인'],
     },
   ],
   agentExplanation:
-    'Rule Engine은 송금 금액이 제한계좌 일일 한도를 초과한 것으로 산출했습니다. Policy RAG는 한도 초과와 임대인 계좌 증빙 부족에 관련된 내부 규정 후보를 제시했습니다. LLM Evidence는 제출 문서와 거래 맥락을 요약했으며, 자동 실행 대신 담당자 검토 대상으로 분류했습니다.',
+    '자동 검토는 송금 금액이 제한계좌 일일 한도를 초과한 것으로 산출했습니다. 내부 규정 후보는 한도 초과와 임대인 계좌 증빙 부족에 관한 확인 기준을 제시했습니다. 문서·거래 맥락 요약은 자동 실행 대신 담당자 검토 대상으로 분류된 이유를 정리합니다.',
 } satisfies DemoReviewPacket;

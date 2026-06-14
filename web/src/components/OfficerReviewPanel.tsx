@@ -45,6 +45,7 @@ export function OfficerReviewPanel({
   const packet = getDemoReviewPacket(gate.gate_type);
   const copy = getOfficerReviewCopy(gate.gate_type);
   const evidenceRows = buildEvidenceRows(packet);
+  const evidenceCounts = countEvidenceStatuses(evidenceRows);
 
   return (
     <section className="officer-console">
@@ -61,6 +62,10 @@ export function OfficerReviewPanel({
         </header>
 
         <section className={`officer-summary-card officer-summary-card--${copy.tone}`}>
+          <div className="officer-highlight-strip">
+            <strong>{copy.highlightTitle}</strong>
+            <p>{copy.highlightDescription}</p>
+          </div>
           <div className="officer-summary-block">
             <h2>판단 요약</h2>
             <p>{packet.summary}</p>
@@ -76,6 +81,9 @@ export function OfficerReviewPanel({
           <div className="officer-risk-tags">
             <strong>확인 태그</strong>
             <div>
+              <span>정상 {evidenceCounts.pass}</span>
+              <span>확인 필요 {evidenceCounts.review}</span>
+              <span>위험 {evidenceCounts.risk}</span>
               {packet.riskSignals.map((signal) => (
                 <span key={signal}>{signal}</span>
               ))}
@@ -116,6 +124,13 @@ export function OfficerReviewPanel({
         title={copy.title}
       />
     </section>
+  );
+}
+
+function countEvidenceStatuses(rows: readonly ReturnType<typeof buildEvidenceRows>[number][]) {
+  return rows.reduce(
+    (counts, row) => ({ ...counts, [row.status]: counts[row.status] + 1 }),
+    { pass: 0, review: 0, risk: 0 },
   );
 }
 

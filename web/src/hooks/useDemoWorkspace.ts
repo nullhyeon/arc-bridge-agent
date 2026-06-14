@@ -16,6 +16,7 @@ import { playbooks } from '../domain/playbooks';
 import { bankingPresets } from '../domain/presets';
 import { buildTimeline, type TimelineItem } from '../domain/timeline';
 import { buildTransferRequest, type BankingTransferInput } from '../domain/transfers';
+import { persistActiveCaseId } from './demoWorkspaceStorage';
 
 type DemoApi = Pick<
   ArcBridgeApi,
@@ -46,7 +47,6 @@ const DEFAULT_PROGRESS_DURATIONS: DemoProgressDurations = {
   parseMs: 10_000,
   agentMs: 5_000,
 };
-const ACTIVE_CASE_STORAGE_KEY = 'arcBridge.activeCaseId';
 
 export function useDemoWorkspace(
   api: DemoApi = new ArcBridgeApi(),
@@ -269,16 +269,6 @@ export function useDemoWorkspace(
     openTransferReview,
     api,
   };
-}
-
-export function activeCaseIdFromStorage() {
-  if (typeof window === 'undefined') return undefined;
-  return window.localStorage.getItem(ACTIVE_CASE_STORAGE_KEY) ?? undefined;
-}
-
-function persistActiveCaseId(caseId: string) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(ACTIVE_CASE_STORAGE_KEY, caseId);
 }
 
 function accountIdFromCaseState(state: Record<string, unknown>) {
