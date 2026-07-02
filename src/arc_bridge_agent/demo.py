@@ -6,7 +6,7 @@ from pathlib import Path
 
 from arc_bridge_agent.audit import JsonlAuditLogger
 from arc_bridge_agent.config import AppConfig, MissingConfigurationError
-from arc_bridge_agent.graph import run_demo_case
+from arc_bridge_agent.workflow.graph import run_demo_case
 
 
 def main(argv: list[str] | None = None) -> None:

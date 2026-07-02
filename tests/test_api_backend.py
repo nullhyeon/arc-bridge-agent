@@ -228,10 +228,7 @@ def realtime_event_types(broker: RecordingRealtimeBroker) -> list[str]:
 def test_officer_event_stream_opens_as_sse(tmp_path: Path):
     client = client_for(tmp_path)
 
-    assert any(
-        getattr(route, "path", None) == "/events/officer" and "GET" in route.methods
-        for route in client.app.routes
-    )
+    assert "get" in client.app.openapi()["paths"]["/events/officer"]
     response = officer_event_stream(client.app.state.realtime_event_broker)
     frame = format_sse_event(connected_event(scope="officer"))
 

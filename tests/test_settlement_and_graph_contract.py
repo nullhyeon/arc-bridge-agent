@@ -4,7 +4,8 @@ import pytest
 
 from arc_bridge_agent.audit import JsonlAuditLogger
 from arc_bridge_agent.banking import BankingSandbox
-from arc_bridge_agent.graph import CONTRACT_NODE_NAMES, NODE_HANDLERS, run_demo_case
+from arc_bridge_agent.workflow.graph import run_demo_case
+from arc_bridge_agent.workflow.registry import CONTRACT_NODE_NAMES, NODE_HANDLERS
 from arc_bridge_agent.playbooks import load_playbook
 from arc_bridge_agent.schemas import (
     ApplicantSummary,
