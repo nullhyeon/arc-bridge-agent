@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArcBridgeApi, type DocumentUploadInput } from '../api/client';
+import { useMemo, useRef, useState } from 'react';
+import { ApiError, ArcBridgeApi, type DocumentUploadInput } from '../api/client';
 import type {
   ApplicantSummary,
   AuditEventResponse,
@@ -62,6 +62,9 @@ export function useDemoWorkspace(
   const [auditEvents, setAuditEvents] = useState<AuditEventResponse[]>([]);
   const [isBusy, setIsBusy] = useState(false);
   const [progressLabel, setProgressLabel] = useState('Ready');
+  const [errorMessage, setErrorMessage] = useState<string>();
+  const caseRefreshSeq = useRef(0);
+  const bankingRefreshSeq = useRef(0);
 
   const applicant = playbooks[playbookId].defaultApplicant;
   const accountStatus: 'none' | 'limited' | 'standard' = caseDetail?.onboarding_status === 'COMPLETED'
@@ -82,25 +85,39 @@ export function useDemoWorkspace(
     [auditEvents, gates, transactions],
   );
 
-  async function createCase(nextApplicant: ApplicantSummary = applicant) {
+  // Runs a workspace action with busy/progress state and surfaces failures
+  // through errorMessage instead of an unhandled rejection.
+  async function runAction<T>(label: string, action: () => Promise<T>): Promise<T | undefined> {
     setIsBusy(true);
-    setProgressLabel('Creating case');
+    setProgressLabel(label);
+    setErrorMessage(undefined);
     try {
-      const summary = await api.createCase({ playbook_id: playbookId, applicant: nextApplicant });
-      persistActiveCaseId(summary.case_id);
-      await refreshCase(summary.case_id);
-      return summary;
+      return await action();
+    } catch (error) {
+      setErrorMessage(actionErrorText(error));
+      return undefined;
     } finally {
       setIsBusy(false);
       setProgressLabel('Ready');
     }
   }
 
+  function clearError() {
+    setErrorMessage(undefined);
+  }
+
+  async function createCase(nextApplicant: ApplicantSummary = applicant) {
+    return runAction('Creating case', async () => {
+      const summary = await api.createCase({ playbook_id: playbookId, applicant: nextApplicant });
+      persistActiveCaseId(summary.case_id);
+      await refreshCase(summary.case_id);
+      return summary;
+    });
+  }
+
   async function uploadInitialDocuments(inputs: DocumentUploadInput[]) {
     if (!caseDetail) return;
-    setIsBusy(true);
-    setProgressLabel('Parsing documents');
-    try {
+    await runAction('Parsing documents', async () => {
       const upload = await waitAtLeast(
         api.uploadDocumentBatch(caseDetail.case_id, inputs),
         progressDurations.parseMs,
@@ -110,37 +127,33 @@ export function useDemoWorkspace(
       const run = await waitAtLeast(api.runCase(caseDetail.case_id), progressDurations.agentMs);
       await refreshCase(caseDetail.case_id);
       handleRun(run);
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   async function uploadArcDocument(input: DocumentUploadInput) {
     if (!caseDetail) return;
-    setIsBusy(true);
-    setProgressLabel('ARC 파싱 중');
-    try {
+    await runAction('ARC 파싱 중', async () => {
       const upload = await api.uploadDocumentBatch(caseDetail.case_id, [input]);
       setDocuments((currentDocuments) => mergeDocuments(currentDocuments, upload.documents));
       setProgressLabel('전환 심사 Agent 실행 중');
       const run = await api.runCase(caseDetail.case_id);
       await refreshCase(caseDetail.case_id);
       handleRun(run);
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   async function refreshCase(caseId = caseDetail?.case_id) {
     if (!caseId) return;
+    const seq = ++caseRefreshSeq.current;
     const [detail, nextGates, events, nextDocuments] = await Promise.all([
       api.getCase(caseId),
       api.listGates(caseId),
       api.listAuditEvents(caseId),
       api.listDocuments(caseId),
     ]);
+    // A newer refresh started while this one was in flight; drop the stale
+    // response so it cannot overwrite fresher state.
+    if (seq !== caseRefreshSeq.current) return;
     persistActiveCaseId(detail.case_id);
     setCaseDetail(detail);
     setGates(nextGates);
@@ -152,69 +165,51 @@ export function useDemoWorkspace(
 
   async function refreshBanking(accountId = account?.account_id) {
     if (!accountId) return;
+    const seq = ++bankingRefreshSeq.current;
     const [nextAccount, nextTransactions] = await Promise.all([
       api.getAccount(accountId),
       api.listTransactions(accountId),
     ]);
+    if (seq !== bankingRefreshSeq.current) return;
     setAccount(nextAccount);
     setTransactions(nextTransactions);
   }
 
   async function runLivingExpenseDeposit() {
     if (!account) return;
-    setIsBusy(true);
-    setProgressLabel('입금 처리 중');
-    try {
+    await runAction('입금 처리 중', async () => {
       await api.createDeposit(account.account_id, bankingPresets.livingExpenseDeposit);
       await refreshBanking(account.account_id);
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   async function runNormalTuitionTransfer() {
     if (!account) return;
-    setIsBusy(true);
-    setProgressLabel('송금 사전심사 중');
-    try {
+    await runAction('송금 사전심사 중', async () => {
       await api.createTransfer(account.account_id, bankingPresets.normalTuitionTransfer);
       await refreshBanking(account.account_id);
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   async function runRiskyHousingTransfer() {
     if (!account) return;
-    setIsBusy(true);
-    setProgressLabel('위험 송금 사전심사 중');
-    try {
+    await runAction('위험 송금 사전심사 중', async () => {
       const transfer = await api.createTransfer(account.account_id, bankingPresets.riskyHousingTransfer);
       const gate = transfer.agent_result_json.gate;
       if (isGateResponse(gate)) {
         setCurrentGate(gate);
       }
       await refreshBanking(account.account_id);
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   async function runTransferFromForm(input: BankingTransferInput) {
     if (!account) return undefined;
-    setIsBusy(true);
-    setProgressLabel('송금 처리 중');
-    try {
+    return runAction('송금 처리 중', async () => {
       const transfer = await api.createTransfer(account.account_id, buildTransferRequest(input));
       await refreshBanking(account.account_id);
       return transfer;
-    } finally {
-      setIsBusy(false);
-      setProgressLabel('Ready');
-    }
+    });
   }
 
   function openTransferReview(gate: GateResponse) {
@@ -254,6 +249,8 @@ export function useDemoWorkspace(
     timeline,
     isBusy,
     progressLabel,
+    errorMessage,
+    clearError,
     activeStage,
     viewMode,
     accountStatus,
@@ -290,6 +287,16 @@ function mergeDocuments(
     ...currentDocuments.filter((document) => !incomingIds.has(document.document_id)),
     ...incomingDocuments,
   ];
+}
+
+function actionErrorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `요청이 실패했습니다 (HTTP ${error.status})`;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return '요청 처리 중 문제가 발생했습니다.';
 }
 
 function isGateResponse(value: unknown): value is GateResponse {

@@ -148,6 +148,12 @@ export function OfficerPacketRoute() {
         );
       }
       navigate('/officer?tab=completed', { replace: true });
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error && error.message
+          ? `승인 처리에 실패했습니다: ${error.message}`
+          : '승인 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+      );
     } finally {
       setIsApproving(false);
     }

@@ -384,3 +384,40 @@ describe('useDemoWorkspace', () => {
     expect(result.current.activeStage).toBe('conversion_review');
   });
 });
+
+describe('useDemoWorkspace error handling', () => {
+  it('surfaces a failed action through errorMessage instead of rejecting', async () => {
+    const api = {
+      createCase: vi.fn().mockRejectedValue(new Error('network down')),
+      uploadDocumentBatch: vi.fn(),
+      runCase: vi.fn(),
+      getCase: vi.fn(),
+      listGates: vi.fn(),
+      listAuditEvents: vi.fn(),
+      listDocuments: vi.fn(),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn(),
+      createDeposit: vi.fn(),
+      createTransfer: vi.fn(),
+      listTransactions: vi.fn(),
+      documentDownloadUrl: vi.fn(),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+
+    let summary: unknown = 'sentinel';
+    await act(async () => {
+      summary = await result.current.createCase();
+    });
+
+    expect(summary).toBeUndefined();
+    expect(result.current.errorMessage).toBe('network down');
+    expect(result.current.isBusy).toBe(false);
+
+    act(() => {
+      result.current.clearError();
+    });
+    expect(result.current.errorMessage).toBeUndefined();
+  });
+});

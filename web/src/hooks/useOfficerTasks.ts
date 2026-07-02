@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArcBridgeApi } from '../api/client';
 import type { OfficerTaskItem, OfficerTaskStatus } from '../api/types';
 
@@ -12,18 +12,26 @@ export function useOfficerTasks(
   const [tasks, setTasks] = useState<OfficerTaskItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
+  const refetchSeq = useRef(0);
 
   const refetch = useCallback(async () => {
     await Promise.resolve();
+    const seq = ++refetchSeq.current;
     setIsLoading(true);
     setErrorMessage(undefined);
     try {
       const response = await api.listOfficerTasks(status);
+      // SSE bursts trigger overlapping refetches; only the latest request
+      // may write, otherwise a slow old response overwrites fresh data.
+      if (seq !== refetchSeq.current) return;
       setTasks(response.tasks);
     } catch (error) {
+      if (seq !== refetchSeq.current) return;
       setErrorMessage(error instanceof Error ? error.message : '업무 목록을 불러오지 못했습니다.');
     } finally {
-      setIsLoading(false);
+      if (seq === refetchSeq.current) {
+        setIsLoading(false);
+      }
     }
   }, [api, status]);
 

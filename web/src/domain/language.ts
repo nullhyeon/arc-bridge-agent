@@ -64,6 +64,11 @@ const dictionary: Record<string, Partial<Record<CustomerLanguage, string>>> = {
     en: 'Your review status was updated.',
     zh: '审核状态已更新。',
   },
+  'toast.actionFailed': {
+    ko: '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    en: 'We could not complete your request. Please try again shortly.',
+    zh: '请求处理失败，请稍后重试。',
+  },
 };
 
 export function customerLanguageFromStorage(storage: Pick<Storage, 'getItem'> = window.localStorage): CustomerLanguage {

@@ -77,6 +77,13 @@ export function CustomerWorkspaceRoute() {
     workspaceRef.current = workspace;
   });
 
+  const workspaceError = workspace.errorMessage;
+  useEffect(() => {
+    if (!workspaceError) return;
+    showToast(`${t(language, 'toast.actionFailed')} ${workspaceError}`);
+    workspaceRef.current.clearError();
+  }, [language, showToast, workspaceError]);
+
   useEffect(() => {
     if (caseId) return;
     const activeCaseId = activeCaseIdFromStorage();
