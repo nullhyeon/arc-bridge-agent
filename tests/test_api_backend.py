@@ -1508,3 +1508,53 @@ def test_banking_api_rejects_missing_resources_invalid_amount_and_unsupported_pu
         },
     )
     assert insufficient.status_code == 409
+
+
+def test_gate_decision_rejects_client_supplied_decided_by(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    forged = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Attempt to forge the audit actor.",
+            "decided_by": "someone-else",
+        },
+    )
+    assert forged.status_code == 422
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Officer confirmed the review packet.",
+        },
+    )
+    assert decision.status_code == 200
+    resolved = next(
+        gate
+        for gate in client.get(f"/cases/{case_id}/gates").json()
+        if gate["gate_id"] == gate_id
+    )
+    assert resolved["decision_payload_json"]["decided_by"] == "officer-api"
+
+
+def test_gate_decision_rejects_unknown_mode(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    response = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=manual",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Officer confirmed the review packet.",
+        },
+    )
+    assert response.status_code == 422

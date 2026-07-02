@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from arc_bridge_agent.schemas import ApplicantSummary, DocumentType, ParsedDocument
 
@@ -11,6 +11,20 @@ from arc_bridge_agent.schemas import ApplicantSummary, DocumentType, ParsedDocum
 class CaseCreateRequest(BaseModel):
     playbook_id: str
     applicant: ApplicantSummary
+
+
+class GateDecisionRequest(BaseModel):
+    """Officer decision payload; `decided_by` is assigned server-side."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision_type: str | None = None
+    decision: str | None = None
+    decision_reason: str = ""
+    reviewed_findings: list[str] = Field(default_factory=list)
+    override_reason: str | None = None
+    officer_notes: str = ""
+    required_followups: list[str] = Field(default_factory=list)
 
 
 class DocumentCreateRequest(BaseModel):

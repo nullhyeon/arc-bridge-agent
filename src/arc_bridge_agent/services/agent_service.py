@@ -39,6 +39,12 @@ class DocumentParsingError(Exception):
     pass
 
 
+# Audit identity for gate decisions. Assigned server-side so the client
+# cannot forge who made a decision; replace with the authenticated officer
+# identity once the console gains real authentication.
+SERVER_DECISION_ACTOR = "officer-api"
+
+
 class ParserResultError(Exception):
     pass
 
@@ -678,7 +684,7 @@ class AgentService:
                     "decision_reason": raw_payload.get("decision_reason", ""),
                     "reviewed_findings": raw_payload.get("reviewed_findings", []),
                     "override_reason": raw_payload.get("override_reason"),
-                    "decided_by": raw_payload.get("decided_by", "officer-api"),
+                    "decided_by": SERVER_DECISION_ACTOR,
                 }
             )
             return decision.model_dump(mode="json"), "pending_officer_decision"
@@ -702,7 +708,7 @@ class AgentService:
                     "decision": raw_payload.get("decision"),
                     "officer_notes": raw_payload.get("officer_notes", ""),
                     "required_followups": raw_payload.get("required_followups", []),
-                    "decided_by": raw_payload.get("decided_by", "officer-api"),
+                    "decided_by": SERVER_DECISION_ACTOR,
                 }
             )
             return decision.model_dump(mode="json"), "pending_exception_decision"
@@ -714,7 +720,7 @@ class AgentService:
                     "case_id": state.case_id,
                     "decision": raw_payload.get("decision"),
                     "decision_reason": raw_payload.get("decision_reason", ""),
-                    "decided_by": raw_payload.get("decided_by", "officer-api"),
+                    "decided_by": SERVER_DECISION_ACTOR,
                 }
             )
             return decision.model_dump(mode="json"), "pending_conversion_decision"
