@@ -25,6 +25,11 @@ from arc_bridge_agent.schemas import (
 
 PROMPT_VERSION = "1.0.0"
 OPENAI_TIMEOUT_SECONDS = 45.0
+OPENAI_MAX_RETRIES = 3
+
+
+class LLMOutputFormatError(RuntimeError):
+    """The model kept returning output that is not a JSON object."""
 
 
 class EvidenceReasoningClient:
@@ -39,6 +44,7 @@ class EvidenceReasoningClient:
         self.client = OpenAI(
             api_key=config.openai_api_key,
             timeout=OPENAI_TIMEOUT_SECONDS,
+            max_retries=OPENAI_MAX_RETRIES,
         )
 
     def classify_transaction_intent(
@@ -357,13 +363,33 @@ Return strict JSON with keys: explanation, actions, risk_signals, confidence, ra
 
     def _generate_json(self, prompt: str) -> dict[str, Any]:
         text = self._generate_text(prompt)
+        parsed = _try_parse_json_object(text)
+        if parsed is not None:
+            return parsed
+        # One corrective round-trip: transient formatting slips are common
+        # and should not fail the whole workflow run.
+        retry_text = self._generate_text(
+            prompt + "\n\nReturn ONLY a valid JSON object with no surrounding text."
+        )
+        parsed = _try_parse_json_object(retry_text)
+        if parsed is not None:
+            return parsed
+        raise LLMOutputFormatError("llm_output_not_a_json_object")
+
+
+def _try_parse_json_object(text: str) -> dict[str, Any] | None:
+    candidates = [text]
+    match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+    if match:
+        candidates.append(match.group(0))
+    for candidate in candidates:
         try:
-            return json.loads(text)
+            parsed = json.loads(candidate)
         except json.JSONDecodeError:
-            match = re.search(r"\{.*\}", text, flags=re.DOTALL)
-            if not match:
-                raise
-            return json.loads(match.group(0))
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
 
 
 def _document_types_from_llm(values: Any) -> list[DocumentType]:

@@ -378,3 +378,26 @@ def test_llm_client_normalizes_recovery_action_objects_from_model(monkeypatch):
     assert draft.actions == ["verify_recipient", "officer_review"]
     assert draft.risk_signals == ["PAYEE_MISMATCH"]
     assert draft.source_refs == ["student-tx-housing-001"]
+
+
+def test_generate_json_retries_once_on_malformed_output(monkeypatch):
+    import pytest
+
+    from arc_bridge_agent.llm import LLMOutputFormatError
+
+    client = EvidenceReasoningClient(
+        AppConfig(
+            openai_api_key="test-key",
+            openai_model="test-model",
+            llama_cloud_api_key="test-llama-key",
+        )
+    )
+    responses = iter(["not json at all", '{"intent": "tuition"}'])
+    monkeypatch.setattr(client, "_generate_text", lambda prompt: next(responses))
+
+    assert client._generate_json("prompt") == {"intent": "tuition"}
+
+    always_bad = iter(["still not json", "also not json"])
+    monkeypatch.setattr(client, "_generate_text", lambda prompt: next(always_bad))
+    with pytest.raises(LLMOutputFormatError):
+        client._generate_json("prompt")

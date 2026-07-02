@@ -9,10 +9,18 @@ from arc_bridge_agent.config import AppConfig
 from arc_bridge_agent.customer_chat import JsonValue
 
 
+OPENAI_TIMEOUT_SECONDS = 45.0
+OPENAI_MAX_RETRIES = 3
+
+
 class OpenAICustomerStatusReasoner:
     def __init__(self, config: AppConfig):
         self.config = config
-        self.client = OpenAI(api_key=config.openai_api_key, timeout=45.0)
+        self.client = OpenAI(
+            api_key=config.openai_api_key,
+            timeout=OPENAI_TIMEOUT_SECONDS,
+            max_retries=OPENAI_MAX_RETRIES,
+        )
 
     def generate_customer_status_answer(
         self,
