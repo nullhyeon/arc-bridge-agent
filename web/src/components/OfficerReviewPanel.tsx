@@ -14,13 +14,12 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { GateResponse, UploadedDocumentResponse } from '../api/types';
-import { getDemoReviewPacket } from '../domain/reviewPackets';
+import type { GateResponse, OfficerTaskItem, UploadedDocumentResponse } from '../api/types';
 import {
-  buildEvidenceRows,
   type OfficerItemIcon,
   type OfficerKeyItem,
-  getOfficerReviewCopy,
+  type ReviewEvidenceRow,
+  resolveOfficerReview,
   reviewStatusLabel,
 } from './officerReviewPresentation';
 import { OfficerReviewActions } from './OfficerReviewActions';
@@ -31,21 +30,23 @@ import './officerReviewConsole.css';
 
 export function OfficerReviewPanel({
   gate,
+  task,
+  caseState,
   documents,
   documentDownloadUrl,
   onApprove,
   isBusy,
 }: {
   gate: GateResponse;
+  task?: OfficerTaskItem | null;
+  caseState?: Record<string, unknown> | null;
   documents: readonly UploadedDocumentResponse[];
   documentDownloadUrl: (document: UploadedDocumentResponse) => string;
   onApprove: () => void;
   isBusy: boolean;
 }) {
-  const packet = getDemoReviewPacket(gate.gate_type);
-  const copy = getOfficerReviewCopy(gate.gate_type);
-  const evidenceRows = buildEvidenceRows(packet);
-  const evidenceCounts = countEvidenceStatuses(evidenceRows);
+  const review = resolveOfficerReview({ gate, task, caseState });
+  const evidenceCounts = countEvidenceStatuses(review.evidenceRows);
 
   return (
     <section className="officer-console">
@@ -53,27 +54,27 @@ export function OfficerReviewPanel({
       <main className="officer-console-main">
         <header className="officer-console-header">
           <div>
-            <h1>{copy.title}</h1>
+            <h1>{review.title}</h1>
             <p>
-              고객 {copy.customerName} · 업무 ID {copy.workId} · 접수 {copy.receivedAtLabel}
+              고객 {review.customerName} · 업무 ID {review.workId} · 접수 {review.receivedAtLabel}
             </p>
           </div>
-          <StatusBadge tone={copy.tone === 'risk' ? 'danger' : 'review'} label={copy.badge} />
+          <StatusBadge tone={review.tone === 'risk' ? 'danger' : 'review'} label={review.badge} />
         </header>
 
-        <section className={`officer-summary-card officer-summary-card--${copy.tone}`}>
+        <section className={`officer-summary-card officer-summary-card--${review.tone}`}>
           <div className="officer-highlight-strip">
-            <strong>{copy.highlightTitle}</strong>
-            <p>{copy.highlightDescription}</p>
+            <strong>{review.highlightTitle}</strong>
+            <p>{review.highlightDescription}</p>
           </div>
           <div className="officer-summary-block">
             <h2>판단 요약</h2>
-            <p>{packet.summary}</p>
+            <p>{review.summary}</p>
           </div>
           <div className="officer-summary-block officer-summary-block--reasons">
             <h2>담당자 검토 사유</h2>
             <ul>
-              {packet.decisionReasons.map((reason) => (
+              {review.decisionReasons.map((reason) => (
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
@@ -84,7 +85,7 @@ export function OfficerReviewPanel({
               <span>정상 {evidenceCounts.pass}</span>
               <span>확인 필요 {evidenceCounts.review}</span>
               <span>위험 {evidenceCounts.risk}</span>
-              {packet.riskSignals.map((signal) => (
+              {review.riskSignals.map((signal) => (
                 <span key={signal}>{signal}</span>
               ))}
             </div>
@@ -98,7 +99,7 @@ export function OfficerReviewPanel({
               <h2>핵심 검토 항목</h2>
             </div>
             <div className="officer-key-list">
-              {copy.keyItems.map((item) => (
+              {review.keyItems.map((item) => (
                 <KeyReviewItem item={item} key={item.label} />
               ))}
             </div>
@@ -112,22 +113,22 @@ export function OfficerReviewPanel({
         </div>
 
         <OfficerReviewDetails
-          evidenceRows={evidenceRows}
-          policyRefs={packet.policyRefs}
-          supportMemo={packet.agentExplanation}
+          evidenceRows={review.evidenceRows}
+          policyRefs={review.policyRefs}
+          supportMemo={review.agentExplanation}
         />
       </main>
       <OfficerReviewActions
         isBusy={isBusy}
         onApprove={onApprove}
-        reviewReasons={packet.decisionReasons}
-        title={copy.title}
+        reviewReasons={review.decisionReasons}
+        title={review.title}
       />
     </section>
   );
 }
 
-function countEvidenceStatuses(rows: readonly ReturnType<typeof buildEvidenceRows>[number][]) {
+function countEvidenceStatuses(rows: readonly ReviewEvidenceRow[]) {
   return rows.reduce(
     (counts, row) => ({ ...counts, [row.status]: counts[row.status] + 1 }),
     { pass: 0, review: 0, risk: 0 },

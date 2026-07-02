@@ -104,6 +104,74 @@ describe('OfficerReviewPanel', () => {
     expect(screen.queryByText(/Rule Engine|Policy RAG|LLM Evidence|Human Gate|Agent는/)).not.toBeInTheDocument();
   });
 
+  it('prefers live case data over the demo preset when available', () => {
+    render(
+      <OfficerReviewPanel
+        gate={makeGate('onboarding_officer_decision')}
+        task={{
+          business_id: 'ONB-777',
+          case_id: 'case-1',
+          customer_name: 'Kim Hana',
+          gate_id: 'gate-onboarding_officer_decision',
+          gate_type: 'onboarding_officer_decision',
+          priority: 'high',
+          received_at: '2026-06-20T10:30:00Z',
+          review_reasons: ['비자 유형 확인 필요'],
+          risk_signals: ['VISA_TYPE_REVIEW'],
+          status: 'pending',
+          summary: '실제 케이스 요약입니다.',
+          title: '온보딩 심사',
+        }}
+        caseState={{
+          applicant: {
+            full_name: 'Kim Hana',
+            nationality: 'Vietnam',
+            birth_date: '2002-01-05',
+            self_declared_purpose: 'study',
+          },
+          review_packet: {
+            packet_id: 'packet-1',
+            summary: '실제 검토 패킷 요약입니다.',
+            findings: [
+              {
+                finding_type: 'VISA_TYPE_MISMATCH',
+                severity: 'high',
+                message: '비자 유형이 플레이북 기준과 다릅니다.',
+                recommended_action: '비자 원본 확인',
+              },
+            ],
+            policy_assessment: {
+              rationale: '정책 근거 기반 검토 메모입니다.',
+              officer_checkpoints: ['비자 원본 확인'],
+              retrieved_policy_refs: [
+                {
+                  policy_id: 'student_onboarding_policy',
+                  section: 'VISA-01',
+                  title: '유학생 비자 확인 기준',
+                  quote: '유학생은 D-2 또는 D-4 비자를 보유해야 한다.',
+                },
+              ],
+            },
+          },
+        }}
+        documents={onboardingDocuments}
+        documentDownloadUrl={(document) => `/api/${document.document_id}`}
+        isBusy={false}
+        onApprove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText(/Kim Hana/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/ONB-777/)).toBeInTheDocument();
+    expect(screen.getAllByText('실제 검토 패킷 요약입니다.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('비자 유형 확인 필요').length).toBeGreaterThan(0);
+    expect(screen.getByText('VISA_TYPE_REVIEW')).toBeInTheDocument();
+    expect(screen.getAllByText('VISA_TYPE_MISMATCH').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/WEI ZHANG/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ONB-019/)).not.toBeInTheDocument();
+    expect(screen.queryByText('RESIDENCE_PROOF_REVIEW')).not.toBeInTheDocument();
+  });
+
   it('confirms approval in a modal before calling the approve handler', async () => {
     const user = userEvent.setup();
     const onApprove = vi.fn();

@@ -1,10 +1,13 @@
-import type { GateType } from '../api/types';
+import type { GateResponse, GateType, OfficerTaskItem } from '../api/types';
+import { extractRealOfficerPacket, formatReceivedAtLabel } from '../domain/officerPacketView';
 import type {
   DemoReviewPacket,
   ReviewPacketFact,
   ReviewPacketFinding,
+  ReviewPacketPolicyRef,
   ReviewPacketStatus,
 } from '../domain/reviewPackets';
+import { getDemoReviewPacket } from '../domain/reviewPackets';
 
 export type OfficerReviewTone = 'review' | 'risk';
 export type OfficerItemStatus = ReviewPacketStatus | 'baseline';
@@ -181,6 +184,105 @@ const OFFICER_REVIEW_COPY = {
 
 export function getOfficerReviewCopy(gateType: GateType): OfficerReviewCopy {
   return OFFICER_REVIEW_COPY[gateType];
+}
+
+export interface ResolvedOfficerReview {
+  readonly title: string;
+  readonly badge: string;
+  readonly tone: OfficerReviewTone;
+  readonly customerName: string;
+  readonly workId: string;
+  readonly receivedAtLabel: string;
+  readonly highlightTitle: string;
+  readonly highlightDescription: string;
+  readonly summary: string;
+  readonly decisionReasons: readonly string[];
+  readonly riskSignals: readonly string[];
+  readonly keyItems: readonly OfficerKeyItem[];
+  readonly evidenceRows: readonly ReviewEvidenceRow[];
+  readonly policyRefs: readonly ReviewPacketPolicyRef[];
+  readonly agentExplanation: string;
+}
+
+export function resolveOfficerReview({
+  gate,
+  task,
+  caseState,
+}: {
+  gate: GateResponse;
+  task?: OfficerTaskItem | null;
+  caseState?: Record<string, unknown> | null;
+}): ResolvedOfficerReview {
+  const copy = getOfficerReviewCopy(gate.gate_type);
+  const preset = getDemoReviewPacket(gate.gate_type);
+  const real = extractRealOfficerPacket({ gate, task, caseState });
+
+  // Once a live packet exists, never blend in preset evidence: a fabricated
+  // finding or policy quote next to real data would mislead the reviewer.
+  const facts = real.hasLivePacket ? real.facts : preset.facts;
+  const findings = real.hasLivePacket ? real.findings : preset.findings;
+  const summary = real.summary ?? preset.summary;
+
+  return {
+    title: copy.title,
+    badge: copy.badge,
+    tone: copy.tone,
+    customerName: real.customerName ?? copy.customerName,
+    workId: real.workId ?? copy.workId,
+    receivedAtLabel:
+      real.receivedAt === undefined ? copy.receivedAtLabel : formatReceivedAtLabel(real.receivedAt),
+    highlightTitle: real.decisionReasons?.[0] ?? copy.highlightTitle,
+    highlightDescription: real.summary ?? copy.highlightDescription,
+    summary,
+    decisionReasons: real.decisionReasons ?? preset.decisionReasons,
+    riskSignals: real.riskSignals ?? preset.riskSignals,
+    keyItems: real.hasLivePacket ? keyItemsFromEvidence(facts, findings) : copy.keyItems,
+    evidenceRows: [
+      ...facts.map((fact) => factEvidenceRow(fact)),
+      ...findings.map((finding) => findingEvidenceRow(finding)),
+    ],
+    policyRefs: real.hasLivePacket ? real.policyRefs : preset.policyRefs,
+    agentExplanation: real.hasLivePacket
+      ? real.agentExplanation ?? summary
+      : preset.agentExplanation,
+  };
+}
+
+const KEY_ITEM_LIMIT = 6;
+
+function keyItemsFromEvidence(
+  facts: readonly ReviewPacketFact[],
+  findings: readonly ReviewPacketFinding[],
+): readonly OfficerKeyItem[] {
+  const factItems = facts.map((fact) => ({
+    icon: iconForFactLabel(fact.label),
+    label: fact.label,
+    value: fact.value,
+    detail: fact.detail,
+    status: fact.status,
+  }));
+  const findingItems = findings.map((finding) => ({
+    icon: 'document' as const,
+    label: finding.label,
+    value: reviewStatusLabel(finding.status),
+    detail: finding.detail,
+    status: finding.status,
+  }));
+  return [...findingItems, ...factItems].slice(0, KEY_ITEM_LIMIT);
+}
+
+function iconForFactLabel(label: string): OfficerItemIcon {
+  switch (label) {
+    case '고객명':
+      return 'person';
+    case '생년월일':
+      return 'calendar';
+    case '국적':
+    case '체류 목적':
+      return 'shield';
+    default:
+      return 'document';
+  }
 }
 
 export function buildEvidenceRows(packet: DemoReviewPacket): readonly ReviewEvidenceRow[] {

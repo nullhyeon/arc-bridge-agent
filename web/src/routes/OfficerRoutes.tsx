@@ -68,6 +68,8 @@ export function OfficerPacketRoute() {
   const { caseId, gateId } = useParams<{ caseId: string; gateId: string }>();
   const api = useMemo(() => new ArcBridgeApi(), []);
   const [gate, setGate] = useState<GateResponse>();
+  const [officerTask, setOfficerTask] = useState<OfficerTaskItem>();
+  const [caseState, setCaseState] = useState<Record<string, unknown>>();
   const [documents, setDocuments] = useState<Awaited<ReturnType<ArcBridgeApi['listDocuments']>>>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isApproving, setIsApproving] = useState(false);
@@ -80,13 +82,17 @@ export function OfficerPacketRoute() {
       if (!isCurrent) return;
       setIsLoading(true);
       try {
-        const [gates, nextDocuments] = await Promise.all([
+        const [gates, nextDocuments, caseDetail, tasks] = await Promise.all([
           api.listGates(caseId),
           api.listDocuments(caseId),
+          api.getCase(caseId),
+          api.listOfficerTasks('all'),
         ]);
         if (!isCurrent) return;
         setGate(gates.find((item) => item.gate_id === gateId));
         setDocuments(nextDocuments);
+        setCaseState(caseDetail.state);
+        setOfficerTask(tasks.tasks.find((task) => task.gate_id === gateId));
       } catch (error) {
         if (!isCurrent) return;
         setErrorMessage(error instanceof Error ? error.message : '패킷을 불러오지 못했습니다.');
@@ -106,6 +112,7 @@ export function OfficerPacketRoute() {
   async function approveCurrentGate() {
     if (!caseId || !gate || gate.status.toLowerCase() !== 'pending') return;
     setIsApproving(true);
+    const approvalReason = approvalReasonFor(officerTask);
     try {
       if (gate.gate_type === 'onboarding_officer_decision') {
         await api.submitGateDecision(
@@ -113,7 +120,7 @@ export function OfficerPacketRoute() {
           gate.gate_id,
           {
             decision_type: 'APPROVED_LIMITED_ACCOUNT',
-            decision_reason: 'Officer confirmed the onboarding review packet.',
+            decision_reason: approvalReason,
             reviewed_findings: [],
           },
           'interactive',
@@ -125,7 +132,7 @@ export function OfficerPacketRoute() {
           gate.gate_id,
           {
             decision: 'APPROVE_EXCEPTION',
-            officer_notes: 'Officer approved pending transfer for web demo.',
+            officer_notes: approvalReason,
           },
           'interactive',
         );
@@ -135,7 +142,7 @@ export function OfficerPacketRoute() {
           gate.gate_id,
           {
             decision: 'APPROVED_CONVERSION',
-            decision_reason: 'ARC information matched onboarding history.',
+            decision_reason: approvalReason,
           },
           'auto',
         );
@@ -157,6 +164,8 @@ export function OfficerPacketRoute() {
       {gate ? (
         <OfficerReviewPanel
           gate={gate}
+          task={officerTask}
+          caseState={caseState}
           documents={documents}
           documentDownloadUrl={(document) => api.documentDownloadUrl(document.case_id, document.document_id)}
           onApprove={approveCurrentGate}
@@ -165,6 +174,13 @@ export function OfficerPacketRoute() {
       ) : null}
     </main>
   );
+}
+
+function approvalReasonFor(task: OfficerTaskItem | undefined): string {
+  if (task !== undefined && task.review_reasons.length > 0) {
+    return `담당자 확인 완료: ${task.review_reasons.join(' / ')}`;
+  }
+  return '담당자가 심사 패킷을 확인하고 승인했습니다.';
 }
 
 function normalizeOfficerTab(value: string | null): OfficerTab {
