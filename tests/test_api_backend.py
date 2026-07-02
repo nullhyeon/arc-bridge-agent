@@ -1558,3 +1558,66 @@ def test_gate_decision_rejects_unknown_mode(tmp_path: Path):
         },
     )
     assert response.status_code == 422
+
+
+class FailingRecoveryReasoningClient(FakeReasoningClient):
+    def generate_recovery_explanation(self, *, case_id, risk_signals, actions, playbook):
+        raise RuntimeError("llm unavailable")
+
+
+def test_failed_gate_resume_reopens_gate_for_retry(tmp_path: Path):
+    import pytest
+
+    database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
+    app = create_app(
+        database_url=database_url,
+        reasoning_client=FailingRecoveryReasoningClient(),
+        document_parser=FakeDocumentParser(),
+        upload_storage_root=tmp_path / "storage" / "uploads",
+    )
+    client = TestClient(app)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    with pytest.raises(RuntimeError):
+        client.post(
+            f"/cases/{case_id}/gates/{gate_id}/decisions",
+            json={
+                "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+                "decision_reason": "Officer confirmed the review packet.",
+            },
+        )
+
+    gates = client.get(f"/cases/{case_id}/gates").json()
+    reopened = next(gate for gate in gates if gate["gate_id"] == gate_id)
+    assert reopened["status"] == "pending"
+    assert reopened["decision_payload_json"] is None
+    assert client.get(f"/cases/{case_id}").json()["run_status"] == "failed"
+
+
+def test_case_never_holds_two_pending_gates(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    client.post(f"/cases/{case_id}/run")
+
+    repository = client.app.state.repository
+    first = repository.pending_gate(case_id=case_id)
+    duplicate = repository.create_gate(
+        case_id=case_id,
+        gate_type="transaction_exception_review",
+        source_node="wait_for_exception_review",
+        resume_node="apply_exception_decision",
+        source_packet_id=None,
+        summary="duplicate attempt",
+    )
+
+    assert duplicate.gate_id == first.gate_id
+    pending = [
+        gate
+        for gate in client.get(f"/cases/{case_id}/gates").json()
+        if gate["status"] == "pending"
+    ]
+    assert len(pending) == 1

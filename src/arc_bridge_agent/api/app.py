@@ -14,6 +14,7 @@ from arc_bridge_agent.persistence.database import (
 )
 from arc_bridge_agent.persistence.repositories import ArcBridgeRepository
 from arc_bridge_agent.services.agent_service import AgentService
+from arc_bridge_agent.services.case_locks import CaseLockRegistry
 from arc_bridge_agent.services.customer_chat_service import CustomerStatusChatService
 from arc_bridge_agent.services.file_storage import LocalFileStorage
 from arc_bridge_agent.services.mock_banking_service import MockBankingService
@@ -36,6 +37,7 @@ def create_app(
     session_factory = create_session_factory(engine)
     repository = ArcBridgeRepository(session_factory)
     realtime_broker = realtime_event_broker or RealtimeEventBroker()
+    case_locks = CaseLockRegistry()
     service = AgentService(
         repository=repository,
         reasoning_client=reasoning_client,
@@ -43,12 +45,14 @@ def create_app(
         document_parser=document_parser,
         file_storage=LocalFileStorage(upload_storage_root),
         realtime_event_broker=realtime_broker,
+        case_locks=case_locks,
     )
     mock_banking_service = MockBankingService(
         repository=repository,
         reasoning_client=reasoning_client,
         config=config,
         realtime_event_broker=realtime_broker,
+        case_locks=case_locks,
     )
     customer_chat_service = CustomerStatusChatService(
         repository=repository,

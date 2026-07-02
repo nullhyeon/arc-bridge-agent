@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from arc_bridge_agent.persistence.models import (
@@ -99,21 +100,49 @@ class ArcBridgeRepository:
             record.next_node = next_node
             record.run_status = run_status
             record.updated_at = utc_now()
+            self._apply_transactions_from_state(session, state)
+            if snapshot:
+                self._add_snapshot(
+                    session,
+                    state=state,
+                    playbook_id=playbook_id,
+                    current_node=current_node,
+                    next_node=next_node,
+                    payload_json=payload_json or {"playbook_id": playbook_id},
+                    run_status=run_status,
+                )
+            # Single commit keeps case progress, transactions, and the
+            # snapshot atomic: a failure leaves the previous node state
+            # intact instead of a half-applied step.
             session.commit()
-        self.record_transactions_from_state(state)
-        if snapshot:
-            self.save_snapshot(
-                state=state,
-                playbook_id=playbook_id,
-                current_node=current_node,
-                next_node=next_node,
-                payload_json=payload_json or {"playbook_id": playbook_id},
-                run_status=run_status,
-            )
         return self.get_case_record(state.case_id)
 
     def save_snapshot(
         self,
+        *,
+        state: CaseState,
+        playbook_id: str,
+        current_node: str | None,
+        next_node: str | None,
+        payload_json: dict[str, Any],
+        run_status: str,
+    ) -> CaseSnapshotRecord:
+        with self.session_factory() as session:
+            snapshot = self._add_snapshot(
+                session,
+                state=state,
+                playbook_id=playbook_id,
+                current_node=current_node,
+                next_node=next_node,
+                payload_json=payload_json,
+                run_status=run_status,
+            )
+            session.commit()
+            return _detach(snapshot)
+
+    def _add_snapshot(
+        self,
+        session: Session,
         *,
         state: CaseState,
         playbook_id: str,
@@ -137,17 +166,15 @@ class ArcBridgeRepository:
         }
         clean_payload["playbook_id"] = playbook_id
         clean_payload["run_status"] = run_status
-        with self.session_factory() as session:
-            snapshot = CaseSnapshotRecord(
-                case_id=state.case_id,
-                state_json=state.model_dump(mode="json"),
-                payload_json=clean_payload,
-                current_node=current_node,
-                next_node=next_node,
-            )
-            session.add(snapshot)
-            session.commit()
-            return _detach(snapshot)
+        snapshot = CaseSnapshotRecord(
+            case_id=state.case_id,
+            state_json=state.model_dump(mode="json"),
+            payload_json=clean_payload,
+            current_node=current_node,
+            next_node=next_node,
+        )
+        session.add(snapshot)
+        return snapshot
 
     def latest_snapshot(self, case_id: str) -> CaseSnapshotRecord:
         with self.session_factory() as session:
@@ -252,10 +279,10 @@ class ArcBridgeRepository:
         source_packet_id: str | None,
         summary: str,
     ) -> HumanGateTaskRecord:
-        pending = self.pending_gate(case_id=case_id)
-        if pending is not None:
-            return pending
         with self.session_factory() as session:
+            pending = self._pending_gate_in_session(session, case_id)
+            if pending is not None:
+                return _detach(pending)
             gate = HumanGateTaskRecord(
                 gate_id=f"gate-{uuid4().hex[:8]}",
                 case_id=case_id,
@@ -267,7 +294,16 @@ class ArcBridgeRepository:
                 summary=summary,
             )
             session.add(gate)
-            session.commit()
+            try:
+                session.commit()
+            except IntegrityError:
+                # Another writer created the pending gate between our check
+                # and commit; the partial unique index enforces one per case.
+                session.rollback()
+                pending = self._pending_gate_in_session(session, case_id)
+                if pending is None:
+                    raise
+                return _detach(pending)
             return _detach(gate)
 
     def get_gate(self, gate_id: str) -> HumanGateTaskRecord:
@@ -279,16 +315,19 @@ class ArcBridgeRepository:
 
     def pending_gate(self, *, case_id: str) -> HumanGateTaskRecord | None:
         with self.session_factory() as session:
-            gate = session.execute(
-                select(HumanGateTaskRecord)
-                .where(
-                    HumanGateTaskRecord.case_id == case_id,
-                    HumanGateTaskRecord.status == "pending",
-                )
-                .order_by(HumanGateTaskRecord.created_at.desc())
-                .limit(1)
-            ).scalar_one_or_none()
+            gate = self._pending_gate_in_session(session, case_id)
             return _detach(gate) if gate is not None else None
+
+    def _pending_gate_in_session(self, session: Session, case_id: str) -> HumanGateTaskRecord | None:
+        return session.execute(
+            select(HumanGateTaskRecord)
+            .where(
+                HumanGateTaskRecord.case_id == case_id,
+                HumanGateTaskRecord.status == "pending",
+            )
+            .order_by(HumanGateTaskRecord.created_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
 
     def list_gates(self, case_id: str) -> list[HumanGateTaskRecord]:
         with self.session_factory() as session:
@@ -322,6 +361,26 @@ class ArcBridgeRepository:
             session.commit()
             return _detach(gate)
 
+    def reopen_gate(self, *, gate_id: str) -> HumanGateTaskRecord:
+        """Reverts a resolved gate to pending after a failed resume run.
+
+        Skips the revert when the workflow already produced a newer pending
+        gate, so a case never carries two open gates.
+        """
+        with self.session_factory() as session:
+            gate = session.get(HumanGateTaskRecord, gate_id)
+            if gate is None:
+                raise KeyError(gate_id)
+            if gate.status == "pending":
+                return _detach(gate)
+            if self._pending_gate_in_session(session, gate.case_id) is not None:
+                return _detach(gate)
+            gate.status = "pending"
+            gate.decision_payload_json = None
+            gate.resolved_at = None
+            session.commit()
+            return _detach(gate)
+
     def save_audit_event(self, event: AuditEvent) -> AuditEventRecord:
         with self.session_factory() as session:
             record = AuditEventRecord(
@@ -348,23 +407,26 @@ class ArcBridgeRepository:
 
     def record_transactions_from_state(self, state: CaseState) -> None:
         with self.session_factory() as session:
-            for event in state.transaction_events:
-                transaction_id = event.transaction_id or event.event_id
-                record = session.get(TransactionRecord, transaction_id)
-                status = event.sandbox_result.value
-                if record is None:
-                    session.add(
-                        TransactionRecord(
-                            transaction_id=transaction_id,
-                            case_id=state.case_id,
-                            event_json=event.model_dump(mode="json"),
-                            status=status,
-                        )
-                    )
-                else:
-                    record.event_json = event.model_dump(mode="json")
-                    record.status = status
+            self._apply_transactions_from_state(session, state)
             session.commit()
+
+    def _apply_transactions_from_state(self, session: Session, state: CaseState) -> None:
+        for event in state.transaction_events:
+            transaction_id = event.transaction_id or event.event_id
+            record = session.get(TransactionRecord, transaction_id)
+            status = event.sandbox_result.value
+            if record is None:
+                session.add(
+                    TransactionRecord(
+                        transaction_id=transaction_id,
+                        case_id=state.case_id,
+                        event_json=event.model_dump(mode="json"),
+                        status=status,
+                    )
+                )
+            else:
+                record.event_json = event.model_dump(mode="json")
+                record.status = status
 
     def list_transactions(self, case_id: str) -> list[TransactionRecord]:
         with self.session_factory() as session:

@@ -45,6 +45,24 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 def initialize_database(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     _ensure_document_original_filename_column(engine)
+    _ensure_unique_pending_gate_index(engine)
+
+
+def _ensure_unique_pending_gate_index(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_human_gate_tasks_pending_case "
+                    "ON human_gate_tasks (case_id) WHERE status = 'pending'"
+                )
+            )
+    except OperationalError:
+        # A legacy database may already hold duplicate pending gates; skip
+        # the index there instead of refusing to start.
+        pass
 
 
 def _ensure_document_original_filename_column(engine: Engine) -> None:

@@ -23,6 +23,7 @@ from arc_bridge_agent.schemas import (
     TransactionExceptionResult,
     TransactionSandboxResult,
 )
+from arc_bridge_agent.services.case_locks import CaseLockRegistry
 from arc_bridge_agent.services.realtime import (
     RealtimePublisher,
     publish_banking_updated,
@@ -49,12 +50,14 @@ class MockBankingService:
         reasoning_client: Any | None = None,
         config: AppConfig | None = None,
         realtime_event_broker: RealtimePublisher | None = None,
+        case_locks: CaseLockRegistry | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
         self.config = config
         self.rules = RuleEngine()
         self.realtime_event_broker = realtime_event_broker
+        self.case_locks = case_locks or CaseLockRegistry()
 
     def create_limited_account(self, *, case_id: str) -> dict[str, Any]:
         case_record = self.repository.get_case_record(case_id)
@@ -97,6 +100,27 @@ class MockBankingService:
         purpose_id: str | None = None,
         payer_name: str | None = None,
         expected_payer_name: str | None = None,
+    ) -> dict[str, Any]:
+        case_id = self.repository.get_banking_account(account_id).case_id
+        with self.case_locks.hold(case_id):
+            return self._create_deposit_locked(
+                account_id=account_id,
+                amount=amount,
+                currency=currency,
+                purpose_id=purpose_id,
+                payer_name=payer_name,
+                expected_payer_name=expected_payer_name,
+            )
+
+    def _create_deposit_locked(
+        self,
+        *,
+        account_id: str,
+        amount: int,
+        currency: str,
+        purpose_id: str | None,
+        payer_name: str | None,
+        expected_payer_name: str | None,
     ) -> dict[str, Any]:
         account = self.repository.get_banking_account(account_id)
         case_record, playbook = self._case_and_playbook(account.case_id)
@@ -178,6 +202,29 @@ class MockBankingService:
         payee_name: str,
         expected_payee_name: str | None = None,
         evidence_document_types: list[DocumentType] | None = None,
+    ) -> dict[str, Any]:
+        case_id = self.repository.get_banking_account(account_id).case_id
+        with self.case_locks.hold(case_id):
+            return self._create_transfer_locked(
+                account_id=account_id,
+                amount=amount,
+                currency=currency,
+                purpose_id=purpose_id,
+                payee_name=payee_name,
+                expected_payee_name=expected_payee_name,
+                evidence_document_types=evidence_document_types,
+            )
+
+    def _create_transfer_locked(
+        self,
+        *,
+        account_id: str,
+        amount: int,
+        currency: str,
+        purpose_id: str,
+        payee_name: str,
+        expected_payee_name: str | None,
+        evidence_document_types: list[DocumentType] | None,
     ) -> dict[str, Any]:
         account = self.repository.get_banking_account(account_id)
         case_record, playbook = self._case_and_playbook(account.case_id)

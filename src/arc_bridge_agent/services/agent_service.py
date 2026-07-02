@@ -21,6 +21,7 @@ from arc_bridge_agent.schemas import (
     ParsedDocument,
     DocumentType,
 )
+from arc_bridge_agent.services.case_locks import CaseLockRegistry
 from arc_bridge_agent.services.file_storage import LocalFileStorage
 from arc_bridge_agent.services.file_storage import StoredFile
 from arc_bridge_agent.services.realtime import (
@@ -91,6 +92,7 @@ class AgentService:
         document_parser: Any | None = None,
         file_storage: LocalFileStorage | None = None,
         realtime_event_broker: RealtimePublisher | None = None,
+        case_locks: CaseLockRegistry | None = None,
     ):
         self.repository = repository
         self.reasoning_client = reasoning_client
@@ -98,6 +100,7 @@ class AgentService:
         self.document_parser = document_parser
         self.file_storage = file_storage or LocalFileStorage()
         self.realtime_event_broker = realtime_event_broker
+        self.case_locks = case_locks or CaseLockRegistry()
 
     def create_case(self, *, playbook_id: str, applicant: ApplicantSummary) -> dict[str, Any]:
         load_playbook(playbook_id)
@@ -341,30 +344,31 @@ class AgentService:
         raise KeyError(document_id)
 
     def run_case(self, *, case_id: str) -> dict[str, Any]:
-        record = self.repository.get_case_record(case_id)
-        if record.run_status == "waiting_human":
-            gate = self.repository.pending_gate(case_id=case_id)
+        with self.case_locks.hold(case_id):
+            record = self.repository.get_case_record(case_id)
+            if record.run_status == "waiting_human":
+                gate = self.repository.pending_gate(case_id=case_id)
+                state = self.repository.get_case_state(case_id)
+                return {
+                    "case_id": case_id,
+                    "playbook_id": record.playbook_id,
+                    "run_status": record.run_status,
+                    "onboarding_status": state.onboarding_status.value,
+                    "current_node": record.current_node,
+                    "next_node": record.next_node,
+                    "gate": record_to_dict(gate) if gate else None,
+                }
             state = self.repository.get_case_state(case_id)
-            return {
-                "case_id": case_id,
-                "playbook_id": record.playbook_id,
-                "run_status": record.run_status,
-                "onboarding_status": state.onboarding_status.value,
-                "current_node": record.current_node,
-                "next_node": record.next_node,
-                "gate": record_to_dict(gate) if gate else None,
-            }
-        state = self.repository.get_case_state(case_id)
-        if not state.documents:
-            raise ConflictError("structured_document_required")
-        runner = self._runner()
-        start_node = record.next_node or "initialize_case"
-        result = runner.run_until_gate_or_done(
-            case_id=case_id,
-            playbook_id=record.playbook_id,
-            start_node=start_node,
-        )
-        return result.model_dump()
+            if not state.documents:
+                raise ConflictError("structured_document_required")
+            runner = self._runner()
+            start_node = record.next_node or "initialize_case"
+            result = runner.run_until_gate_or_done(
+                case_id=case_id,
+                playbook_id=record.playbook_id,
+                start_node=start_node,
+            )
+            return result.model_dump()
 
     def resolve_gate(
         self,
@@ -376,41 +380,49 @@ class AgentService:
     ) -> dict[str, Any]:
         if mode not in {"auto", "interactive"}:
             raise ValueError("unsupported_decision_mode")
-        gate = self.repository.get_gate(gate_id)
-        if gate.case_id != case_id:
-            raise KeyError(gate_id)
-        state = self.repository.get_case_state(case_id)
-        normalized_decision, payload_key = self._decision_for_gate(
-            gate_type=gate.gate_type,
-            raw_payload=decision_payload,
-            state=state,
-            source_packet_id=gate.source_packet_id,
-        )
-        resolved_gate = self.repository.resolve_gate(
-            gate_id=gate_id,
-            decision_payload=normalized_decision,
-        )
-        runner = self._runner()
-        result = runner.run_until_gate_or_done(
-            case_id=case_id,
-            playbook_id=self.repository.get_case_record(case_id).playbook_id,
-            start_node=resolved_gate.resume_node,
-            decision_payload_key=payload_key,
-            decision_payload=normalized_decision,
-            stop_before_nodes=self._interactive_stop_before_nodes(gate.gate_type, mode),
-        )
-        self._resolve_banking_transaction_for_gate(
-            gate_type=gate.gate_type,
-            source_packet_id=gate.source_packet_id,
-            normalized_decision=normalized_decision,
-        )
-        publish_officer_task_resolved(
-            self.realtime_event_broker,
-            case_id=case_id,
-            gate_id=resolved_gate.gate_id,
-            gate_type=resolved_gate.gate_type,
-        )
-        return result.model_dump()
+        with self.case_locks.hold(case_id):
+            gate = self.repository.get_gate(gate_id)
+            if gate.case_id != case_id:
+                raise KeyError(gate_id)
+            state = self.repository.get_case_state(case_id)
+            normalized_decision, payload_key = self._decision_for_gate(
+                gate_type=gate.gate_type,
+                raw_payload=decision_payload,
+                state=state,
+                source_packet_id=gate.source_packet_id,
+            )
+            resolved_gate = self.repository.resolve_gate(
+                gate_id=gate_id,
+                decision_payload=normalized_decision,
+            )
+            runner = self._runner()
+            try:
+                result = runner.run_until_gate_or_done(
+                    case_id=case_id,
+                    playbook_id=self.repository.get_case_record(case_id).playbook_id,
+                    start_node=resolved_gate.resume_node,
+                    decision_payload_key=payload_key,
+                    decision_payload=normalized_decision,
+                    stop_before_nodes=self._interactive_stop_before_nodes(gate.gate_type, mode),
+                )
+                self._resolve_banking_transaction_for_gate(
+                    gate_type=gate.gate_type,
+                    source_packet_id=gate.source_packet_id,
+                    normalized_decision=normalized_decision,
+                )
+            except Exception:
+                # The resume run failed after the gate was already marked
+                # resolved; reopen it so the officer can retry the decision
+                # instead of leaving the case stuck without an open gate.
+                self.repository.reopen_gate(gate_id=gate_id)
+                raise
+            publish_officer_task_resolved(
+                self.realtime_event_broker,
+                case_id=case_id,
+                gate_id=resolved_gate.gate_id,
+                gate_type=resolved_gate.gate_type,
+            )
+            return result.model_dump()
 
     def get_case_detail(self, *, case_id: str) -> dict[str, Any]:
         record = self.repository.get_case_record(case_id)
