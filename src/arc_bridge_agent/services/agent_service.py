@@ -505,6 +505,13 @@ class AgentService:
     def _officer_task_from_gate(self, gate: Any) -> dict[str, Any]:
         case_record = self.repository.get_case_record(gate.case_id)
         copy = self._officer_task_copy(gate.gate_type)
+        details = self._officer_task_details(gate)
+        if details is None:
+            details = {
+                "summary": gate.summary or copy["summary"],
+                "review_reasons": copy["review_reasons"],
+                "risk_signals": [],
+            }
         return {
             "case_id": gate.case_id,
             "gate_id": gate.gate_id,
@@ -515,10 +522,63 @@ class AgentService:
             "business_id": self._officer_business_id(gate),
             "received_at": gate.created_at.isoformat(),
             "priority": copy["priority"],
-            "summary": copy["summary"],
-            "review_reasons": copy["review_reasons"],
-            "risk_signals": copy["risk_signals"],
+            "summary": details["summary"],
+            "review_reasons": details["review_reasons"],
+            "risk_signals": details["risk_signals"],
         }
+
+    def _officer_task_details(self, gate: Any) -> dict[str, Any] | None:
+        """Builds the task body from the review packet the gate points at.
+
+        Returns None when the case state has no packet for this gate; the
+        caller then falls back to generic copy instead of fabricating
+        transaction details that never happened.
+        """
+        try:
+            state = self.repository.get_case_state(gate.case_id)
+        except KeyError:
+            return None
+        if gate.gate_type == "onboarding_officer_decision":
+            packet = state.review_packet
+            if packet is None:
+                return None
+            return {
+                "summary": gate.summary or packet.summary,
+                "review_reasons": (
+                    [finding.message for finding in packet.findings]
+                    or list(packet.officer_checkpoints)
+                ),
+                "risk_signals": sorted({finding.finding_type for finding in packet.findings}),
+            }
+        if gate.gate_type == "transaction_exception_review":
+            packet = next(
+                (
+                    candidate
+                    for candidate in state.exception_review_packets
+                    if candidate.packet_id == gate.source_packet_id
+                ),
+                state.exception_review_packets[-1] if state.exception_review_packets else None,
+            )
+            if packet is None:
+                return None
+            return {
+                "summary": gate.summary or packet.summary,
+                "review_reasons": (
+                    [finding.message for finding in packet.findings]
+                    or list(packet.recommended_actions)
+                ),
+                "risk_signals": sorted({finding.finding_type for finding in packet.findings}),
+            }
+        if gate.gate_type == "arc_conversion_decision":
+            packet = state.conversion_packet
+            if packet is None:
+                return None
+            return {
+                "summary": gate.summary or packet.comparison_result,
+                "review_reasons": list(packet.officer_checkpoints),
+                "risk_signals": [],
+            }
+        return None
 
     def _officer_business_id(self, gate: Any) -> str:
         suffix = gate.gate_id.rsplit("-", 1)[-1].upper()
@@ -529,62 +589,36 @@ class AgentService:
         return f"ONB-{suffix}"
 
     def _officer_task_copy(self, gate_type: str) -> dict[str, Any]:
+        # Title/priority are UI labels; summary/review_reasons are generic
+        # fallbacks used only when the case state carries no packet for the
+        # gate. They must never fabricate concrete amounts or names.
         copies: dict[str, dict[str, Any]] = {
             "onboarding_officer_decision": {
                 "title": "온보딩 심사",
                 "priority": "review",
                 "summary": (
-                    "고객명, 체류 목적, 학교 정보는 제출 문서 간 대체로 일치합니다. "
-                    "다만 거주증빙 원본 및 유효성 확인이 필요하므로 제한계좌 발급 전 "
-                    "담당자 확인이 필요합니다."
+                    "제출 서류에 대한 자동 검증이 완료되었습니다. "
+                    "제한계좌 발급 전 담당자 확인이 필요합니다."
                 ),
-                "review_reasons": [
-                    "거주증빙 원본 확인 필요",
-                    "기숙사 또는 주소 증빙의 유효성 확인 필요",
-                    "제한계좌 발급 전 담당자 승인 필요",
-                ],
-                "risk_signals": [
-                    "RESIDENCE_PROOF_REVIEW",
-                    "MISSING_REQUIRED_EVIDENCE",
-                ],
+                "review_reasons": ["심사 패킷의 판정 근거를 확인해 주세요."],
             },
             "transaction_exception_review": {
                 "title": "송금 사전심사",
                 "priority": "high",
                 "summary": (
-                    "요청 송금액 8,000,000 KRW는 제한계좌 일일 송금 한도 "
-                    "3,000,000 KRW를 초과합니다. 수취인 Park Jisoo는 보증금 목적 "
-                    "거래의 임대인으로 보이나, 임대인 계좌 소유 증빙 확인 전까지 "
-                    "송금은 실행하지 않고 담당자 검토 상태로 보류합니다."
+                    "거래 예외가 감지되어 실행 전 담당자 검토가 필요합니다. "
+                    "검토가 끝날 때까지 거래는 보류 상태로 유지됩니다."
                 ),
-                "review_reasons": [
-                    "송금 금액이 일일 한도를 초과했습니다.",
-                    "보증금 목적 거래에 필요한 임대차계약서 확인이 필요합니다.",
-                    "임대인 계좌 소유 확인 문서가 필요합니다.",
-                ],
-                "risk_signals": [
-                    "LIMIT_EXCEEDED",
-                    "LESSOR_ACCOUNT_UNVERIFIED",
-                    "MISSING_REQUIRED_EVIDENCE",
-                ],
+                "review_reasons": ["심사 패킷의 거래 예외 근거를 확인해 주세요."],
             },
             "arc_conversion_decision": {
                 "title": "일반계좌 전환 심사",
                 "priority": "review",
                 "summary": (
-                    "기존 제한계좌 고객의 일반계좌 전환 후보가 생성되었습니다. "
-                    "ARC 영문명, 생년월일, 기존 온보딩 정보의 동일성 확인 전까지 "
-                    "일반계좌 전환은 확정하지 않습니다."
+                    "일반계좌 전환 후보가 생성되었습니다. "
+                    "ARC 정보와 기존 고객정보 확인 후 전환을 결정해 주세요."
                 ),
-                "review_reasons": [
-                    "ARC 원본 확인 필요",
-                    "ARC 정보와 기존 고객정보 동일성 확인 필요",
-                    "기존 제한계좌 상태 확인 필요",
-                ],
-                "risk_signals": [
-                    "ARC_ORIGINAL_REVIEW",
-                    "IDENTITY_MATCH_REVIEW",
-                ],
+                "review_reasons": ["ARC 정보와 기존 고객정보의 동일성을 확인해 주세요."],
             },
         }
         return copies.get(
@@ -594,7 +628,6 @@ class AgentService:
                 "priority": "review",
                 "summary": "담당자 확인이 필요한 업무입니다.",
                 "review_reasons": ["담당자 확인 필요"],
-                "risk_signals": [],
             },
         )
 

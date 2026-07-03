@@ -1066,8 +1066,17 @@ def test_officer_tasks_lists_pending_and_completed_gate_summaries(tmp_path: Path
     assert onboarding_task["status"] == "pending"
     assert onboarding_task["title"] == "온보딩 심사"
     assert onboarding_task["customer_name"] == "Zhang Wei"
-    assert "거주증빙" in onboarding_task["summary"]
-    assert "RESIDENCE_PROOF_REVIEW" in onboarding_task["risk_signals"]
+    # The task body must come from the actual review packet, not canned copy.
+    state = client.get(f"/cases/{case_id}").json()["state"]
+    review_packet = state["review_packet"]
+    assert onboarding_task["summary"] == gate["summary"] == review_packet["summary"]
+    expected_reasons = [finding["message"] for finding in review_packet["findings"]] or list(
+        review_packet["officer_checkpoints"]
+    )
+    assert onboarding_task["review_reasons"] == expected_reasons
+    assert onboarding_task["risk_signals"] == sorted(
+        {finding["finding_type"] for finding in review_packet["findings"]}
+    )
 
     invalid_response = client.get("/officer/tasks?status=archived")
     assert invalid_response.status_code == 422
@@ -1093,12 +1102,15 @@ def test_officer_tasks_lists_pending_and_completed_gate_summaries(tmp_path: Path
     ]
     transaction_task = pending_after_decision[0]
     assert transaction_task["title"] == "송금 사전심사"
-    assert "8,000,000 KRW" in transaction_task["summary"]
-    assert "Park Jisoo" in transaction_task["summary"]
-    assert "LESSOR_ACCOUNT_UNVERIFIED" in transaction_task["risk_signals"]
+    assert transaction_task["summary"] == settlement_run["gate"]["summary"]
+    exception_state = client.get(f"/cases/{case_id}").json()["state"]
+    exception_packet = exception_state["exception_review_packets"][-1]
+    assert transaction_task["risk_signals"] == sorted(
+        {finding["finding_type"] for finding in exception_packet["findings"]}
+    )
 
 
-def test_officer_tasks_use_fixed_transaction_demo_summary(tmp_path: Path):
+def test_officer_tasks_reflect_actual_transaction_packet(tmp_path: Path):
     client = client_for(tmp_path)
     case = create_api_case(client, "student")
     account = create_limited_account(client, case["case_id"])
@@ -1122,10 +1134,17 @@ def test_officer_tasks_use_fixed_transaction_demo_summary(tmp_path: Path):
     assert len(tasks) == 1
     task = tasks[0]
     assert task["gate_type"] == "transaction_exception_review"
-    assert "Park Jisoo" in task["summary"]
-    assert "LESSOR_ACCOUNT_UNVERIFIED" in task["risk_signals"]
+    gate = next(
+        item
+        for item in client.get(f"/cases/{case['case_id']}/gates").json()
+        if item["gate_id"] == task["gate_id"]
+    )
+    assert task["summary"] == gate["summary"]
+    # The payee matched, so a fabricated mismatch must not appear; the real
+    # rule findings (limit exceeded, missing evidence) must.
     assert "PAYEE_MISMATCH" not in task["risk_signals"]
-    assert any("임대인 계좌" in reason for reason in task["review_reasons"])
+    assert "LIMIT_EXCEEDED" in task["risk_signals"]
+    assert any("exceeds" in reason for reason in task["review_reasons"])
 
 
 def test_interactive_onboarding_decision_pauses_before_synthetic_transaction(tmp_path: Path):
