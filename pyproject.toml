@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "arc-bridge-agent"
 version = "0.1.0"
@@ -23,6 +27,12 @@ dev = [
 
 [project.scripts]
 arc-bridge-demo = "arc_bridge_agent.demo:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"arc_bridge_agent.playbook_configs" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
