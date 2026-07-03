@@ -498,6 +498,7 @@ class ArcBridgeRepository:
         event_json: dict[str, Any],
         agent_result_json: dict[str, Any],
         update_account_balance: bool,
+        gate_packet_id: str | None = None,
     ) -> BankingTransactionRecord:
         with self.session_factory() as session:
             account = session.get(BankingAccountRecord, account_id)
@@ -521,6 +522,7 @@ class ArcBridgeRepository:
                 balance_after=balance_after,
                 sandbox_result=sandbox_result,
                 sandbox_reason_codes=sandbox_reason_codes,
+                gate_packet_id=gate_packet_id,
                 event_json=event_json,
                 agent_result_json=agent_result_json,
             )
@@ -547,6 +549,19 @@ class ArcBridgeRepository:
         if packet_id is None:
             return None
         with self.session_factory() as session:
+            transaction = session.execute(
+                select(BankingTransactionRecord)
+                .where(
+                    BankingTransactionRecord.status == "PENDING_REVIEW",
+                    BankingTransactionRecord.gate_packet_id == packet_id,
+                )
+                .order_by(BankingTransactionRecord.created_at.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if transaction is not None:
+                return _detach(transaction)
+            # Legacy rows predate the gate_packet_id column; fall back to the
+            # packet id embedded in the stored agent result.
             rows = session.execute(
                 select(BankingTransactionRecord)
                 .where(BankingTransactionRecord.status == "PENDING_REVIEW")

@@ -125,6 +125,9 @@ class BankingTransactionRecord(Base):
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
     sandbox_result: Mapped[str] = mapped_column(String, nullable=False)
     sandbox_reason_codes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Links a held transaction to the exception review packet its gate was
+    # created from, so gate resolution can find it without scanning JSON.
+    gate_packet_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     event_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     agent_result_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

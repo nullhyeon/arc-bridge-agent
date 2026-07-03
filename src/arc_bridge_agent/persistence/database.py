@@ -45,6 +45,7 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 def initialize_database(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     _ensure_document_original_filename_column(engine)
+    _ensure_banking_transaction_gate_packet_column(engine)
     _ensure_unique_pending_gate_index(engine)
 
 
@@ -75,6 +76,22 @@ def _ensure_document_original_filename_column(engine: Engine) -> None:
     try:
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE documents ADD COLUMN original_filename VARCHAR"))
+    except OperationalError as exc:
+        if "duplicate column name" not in str(exc).lower():
+            raise
+
+
+def _ensure_banking_transaction_gate_packet_column(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+    columns = {column["name"] for column in inspect(engine).get_columns("banking_transactions")}
+    if "gate_packet_id" in columns:
+        return
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE banking_transactions ADD COLUMN gate_packet_id VARCHAR")
+            )
     except OperationalError as exc:
         if "duplicate column name" not in str(exc).lower():
             raise
