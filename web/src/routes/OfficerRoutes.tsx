@@ -136,9 +136,6 @@ export function OfficerPacketRoute() {
           },
           'interactive',
         );
-        if (action === 'approve') {
-          await api.createLimitedAccount(caseId);
-        }
       } else if (gate.gate_type === 'transaction_exception_review') {
         await api.submitGateDecision(
           caseId,

@@ -65,11 +65,19 @@ class MockBankingService:
 
     def _create_limited_account_locked(self, *, case_id: str) -> dict[str, Any]:
         case_record = self.repository.get_case_record(case_id)
+        state = self.repository.get_case_state(case_id)
+        # The workflow may already have issued the account at gate approval;
+        # return it instead of minting a second account id for the case.
+        if state.limited_account is not None:
+            try:
+                existing = self.repository.get_banking_account(state.limited_account.account_id)
+                return self._account_response(existing)
+            except KeyError:
+                pass
         account = self.repository.create_banking_account(
             case_id=case_id,
             daily_transfer_limit=DEFAULT_TRANSFER_LIMIT,
         )
-        state = self.repository.get_case_state(case_id)
         state.limited_account = LimitedAccountState(
             account_id=account.account_id,
             status=account.status,

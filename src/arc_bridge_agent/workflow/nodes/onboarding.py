@@ -413,18 +413,33 @@ def activate_limited_account_mock(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     if state.officer_decision is None:
         raise RuntimeError("Officer decision is required before limited-account activation.")
-    state.limited_account = LimitedAccountState(
-        account_id=f"limited-{uuid4().hex[:8]}",
-        status="ACTIVE_MOCK",
-        weekly_limit=3_000_000,
-    )
+    state.limited_account = _issue_limited_account(payload, state)
     state.onboarding_status = OnboardingStatus.LIMITED_ACCOUNT_ACTIVE
     audit(
         payload,
         state,
         event_type="LIMITED_ACCOUNT_ACTIVATED",
         actor_type="agent",
-        message="Activated limited-account mock",
+        message="Activated limited account",
         audit_payload=state.limited_account,
     )
     return save(payload, state)
+
+
+def _issue_limited_account(payload: dict[str, Any], state) -> LimitedAccountState:
+    # The API runtime carries the repository, so the workflow issues the one
+    # real banking account both the customer UI and the banking service use.
+    # The CLI demo has no banking store and keeps a state-only mock account.
+    repository = payload.get("policy_repository")
+    if repository is None or not hasattr(repository, "create_banking_account"):
+        return LimitedAccountState(
+            account_id=f"limited-{uuid4().hex[:8]}",
+            status="ACTIVE_MOCK",
+            weekly_limit=3_000_000,
+        )
+    account = repository.create_banking_account(case_id=state.case_id)
+    return LimitedAccountState(
+        account_id=account.account_id,
+        status=account.status,
+        weekly_limit=account.daily_transfer_limit,
+    )

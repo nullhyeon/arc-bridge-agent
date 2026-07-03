@@ -1693,6 +1693,36 @@ def test_officer_supplement_decision_pauses_for_customer_uploads(tmp_path: Path)
     assert resumed["gate"]["gate_id"] != gate_id
 
 
+def test_officer_approval_issues_real_limited_account(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+            "decision_reason": "Officer confirmed the review packet.",
+        },
+    )
+    assert decision.status_code == 200
+
+    state = client.get(f"/cases/{case_id}").json()["state"]
+    account_id = state["limited_account"]["account_id"]
+    assert state["limited_account"]["status"] == "ACTIVE"
+    fetched = client.get(f"/banking/accounts/{account_id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["case_id"] == case_id
+
+    # A follow-up create call returns the workflow-issued account instead of
+    # minting a second account id for the case.
+    again = client.post(f"/banking/cases/{case_id}/limited-account")
+    assert again.status_code == 201
+    assert again.json()["account_id"] == account_id
+
+
 def test_officer_rejection_decision_terminates_case(tmp_path: Path):
     client = client_for(tmp_path)
     case = client.post("/demo/cases/student").json()
