@@ -94,6 +94,33 @@ describe('demo domain', () => {
     })).toBe('completed');
   });
 
+  it('keeps the journey stage from onboarding status when transient gate data is missing', () => {
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'standard',
+    })).toBe('completed');
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'limited',
+      onboardingStatus: 'ARC_CONVERSION_READY',
+    })).toBe('conversion_review');
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'none',
+      onboardingStatus: 'SETTLEMENT_MODE_ACTIVE',
+    })).toBe('banking');
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'none',
+      onboardingStatus: 'LIMITED_ACCOUNT_ACTIVE',
+    })).toBe('banking');
+    expect(stageFromSnapshot({
+      caseId: 'case-1',
+      accountStatus: 'none',
+      onboardingStatus: 'OFFICER_DECISION_PENDING',
+    })).toBe('onboarding_review');
+  });
+
   it('defines stable transaction presets', () => {
     expect(bankingPresets.livingExpenseDeposit.amount).toBe(15_000_000);
     expect(bankingPresets.normalTuitionTransfer.evidence_document_types).toEqual([

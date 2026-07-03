@@ -73,13 +73,34 @@ export function journeyStagesForLanguage(language: CustomerLanguage) {
   return journeyStages.map((stage) => ({ ...stage, label: labels[stage.id] }));
 }
 
+// Gate type and next node are transient (a refresh can render before the
+// gate list loads), so each stage also matches the persisted onboarding
+// status to keep the rail from regressing to an earlier step.
 export function stageFromSnapshot(snapshot: StageSnapshot): JourneyStage {
-  if (snapshot.onboardingStatus === 'COMPLETED') return 'completed';
-  if (snapshot.gateType === 'arc_conversion_decision') return 'conversion_review';
+  if (snapshot.onboardingStatus === 'COMPLETED' || snapshot.accountStatus === 'standard') {
+    return 'completed';
+  }
+  if (
+    snapshot.gateType === 'arc_conversion_decision'
+    || snapshot.onboardingStatus === 'ARC_CONVERSION_READY'
+  ) {
+    return 'conversion_review';
+  }
   if (snapshot.nextNode === 'receive_arc_document') return 'arc_upload';
   if (snapshot.gateType === 'transaction_exception_review') return 'transfer_review';
-  if (snapshot.accountStatus === 'limited') return 'banking';
-  if (snapshot.gateType === 'onboarding_officer_decision') return 'onboarding_review';
+  if (
+    snapshot.accountStatus === 'limited'
+    || snapshot.onboardingStatus === 'LIMITED_ACCOUNT_ACTIVE'
+    || snapshot.onboardingStatus === 'SETTLEMENT_MODE_ACTIVE'
+  ) {
+    return 'banking';
+  }
+  if (
+    snapshot.gateType === 'onboarding_officer_decision'
+    || snapshot.onboardingStatus === 'OFFICER_DECISION_PENDING'
+  ) {
+    return 'onboarding_review';
+  }
   if (snapshot.caseId) return 'document_upload';
   return 'case_setup';
 }
