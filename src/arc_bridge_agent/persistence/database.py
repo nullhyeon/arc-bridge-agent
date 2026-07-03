@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event, inspect, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from arc_bridge_agent.persistence.models import Base
@@ -59,8 +59,9 @@ def _ensure_unique_pending_gate_index(engine: Engine) -> None:
                     "ON human_gate_tasks (case_id) WHERE status = 'pending'"
                 )
             )
-    except OperationalError:
-        # A legacy database may already hold duplicate pending gates; skip
+    except (IntegrityError, OperationalError):
+        # A legacy database may already hold duplicate pending gates
+        # (SQLite reports the duplicate rows as IntegrityError); skip
         # the index there instead of refusing to start.
         pass
 
