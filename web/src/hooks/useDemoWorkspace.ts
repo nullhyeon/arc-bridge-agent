@@ -225,12 +225,9 @@ export function useDemoWorkspace(
   async function refreshAccountFromCaseState(detail: CaseDetailResponse) {
     const accountId = accountIdFromCaseState(detail.state);
     if (!accountId) return;
-    const [nextAccount, nextTransactions] = await Promise.all([
-      api.getAccount(accountId),
-      api.listTransactions(accountId),
-    ]);
-    setAccount(nextAccount);
-    setTransactions(nextTransactions);
+    // Route through refreshBanking so this fetch participates in the same
+    // sequence guard and cannot overwrite a fresher banking response.
+    await refreshBanking(accountId);
   }
 
   return {

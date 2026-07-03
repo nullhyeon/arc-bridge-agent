@@ -82,17 +82,20 @@ export function OfficerPacketRoute() {
       if (!isCurrent) return;
       setIsLoading(true);
       try {
+        // Documents, case state, and task metadata enrich the packet view;
+        // only the gate list is required, so their failures must not block
+        // the approval screen.
         const [gates, nextDocuments, caseDetail, tasks] = await Promise.all([
           api.listGates(caseId),
-          api.listDocuments(caseId),
-          api.getCase(caseId),
-          api.listOfficerTasks('all'),
+          api.listDocuments(caseId).catch(() => undefined),
+          api.getCase(caseId).catch(() => undefined),
+          api.listOfficerTasks('all').catch(() => undefined),
         ]);
         if (!isCurrent) return;
         setGate(gates.find((item) => item.gate_id === gateId));
-        setDocuments(nextDocuments);
-        setCaseState(caseDetail.state);
-        setOfficerTask(tasks.tasks.find((task) => task.gate_id === gateId));
+        setDocuments(nextDocuments ?? []);
+        setCaseState(caseDetail?.state);
+        setOfficerTask(tasks?.tasks.find((task) => task.gate_id === gateId));
       } catch (error) {
         if (!isCurrent) return;
         setErrorMessage(error instanceof Error ? error.message : '패킷을 불러오지 못했습니다.');

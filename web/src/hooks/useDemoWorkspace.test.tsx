@@ -385,6 +385,66 @@ describe('useDemoWorkspace', () => {
   });
 });
 
+describe('useDemoWorkspace stale refresh handling', () => {
+  it('drops a case-driven account refresh that resolves after a newer banking refresh', async () => {
+    const baseAccount = {
+      account_id: 'account-1',
+      case_id: 'case-1',
+      account_type: 'LIMITED',
+      status: 'ACTIVE_LIMITED',
+      currency: 'KRW',
+      daily_transfer_limit: 3_000_000,
+      created_at: '2026-06-08T00:00:00Z',
+      updated_at: '2026-06-08T00:00:00Z',
+    };
+    const staleAccount = { ...baseAccount, balance: 999 };
+    const freshAccount = { ...baseAccount, balance: 111 };
+    let resolveStale!: (value: typeof staleAccount) => void;
+    const stalePromise = new Promise<typeof staleAccount>((resolve) => {
+      resolveStale = resolve;
+    });
+    const api = {
+      createCase: vi.fn(),
+      uploadDocumentBatch: vi.fn(),
+      runCase: vi.fn(),
+      getCase: vi.fn().mockResolvedValue({
+        case_id: 'case-1',
+        playbook_id: 'student',
+        run_status: 'running',
+        onboarding_status: 'LIMITED_ACCOUNT_ACTIVE',
+        state: { limited_account: { account_id: 'account-1' } },
+      }),
+      listGates: vi.fn().mockResolvedValue([]),
+      listAuditEvents: vi.fn().mockResolvedValue([]),
+      listDocuments: vi.fn().mockResolvedValue([]),
+      createLimitedAccount: vi.fn(),
+      submitGateDecision: vi.fn(),
+      getAccount: vi.fn()
+        .mockReturnValueOnce(stalePromise)
+        .mockResolvedValue(freshAccount),
+      createDeposit: vi.fn(),
+      createTransfer: vi.fn(),
+      listTransactions: vi.fn().mockResolvedValue([]),
+    };
+
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
+
+    await act(async () => {
+      const casePromise = result.current.refreshCase('case-1');
+      // Let refreshCase reach its account fetch, which stays pending.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(api.getAccount).toHaveBeenCalledTimes(1);
+      // A newer direct banking refresh completes first...
+      await result.current.refreshBanking('account-1');
+      // ...then the stale case-driven fetch resolves and must be dropped.
+      resolveStale(staleAccount);
+      await casePromise;
+    });
+
+    expect(result.current.account?.balance).toBe(111);
+  });
+});
+
 describe('useDemoWorkspace error handling', () => {
   it('surfaces a failed action through errorMessage instead of rejecting', async () => {
     const api = {
