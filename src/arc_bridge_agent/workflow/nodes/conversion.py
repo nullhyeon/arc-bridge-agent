@@ -43,11 +43,12 @@ def parse_arc_document(payload: dict[str, Any]) -> dict[str, Any]:
 
 def create_conversion_packet(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
+    comparison_result, officer_checkpoints = _compare_arc_with_onboarding(state)
     state.conversion_packet = ConversionPacket(
         packet_id=f"conversion-{uuid4().hex[:8]}",
         case_id=state.case_id,
-        comparison_result="ARC upload matched demo onboarding history; officer conversion decision required.",
-        officer_checkpoints=["verify_arc_identity", "review_pre_arc_exception_history"],
+        comparison_result=comparison_result,
+        officer_checkpoints=officer_checkpoints,
     )
     state.onboarding_status = OnboardingStatus.ARC_CONVERSION_READY
     audit(
@@ -59,6 +60,58 @@ def create_conversion_packet(payload: dict[str, Any]) -> dict[str, Any]:
         audit_payload=state.conversion_packet,
     )
     return save(payload, state)
+
+
+def _compare_arc_with_onboarding(state) -> tuple[str, list[str]]:
+    """Compares extracted ARC identity fields with the onboarding record.
+
+    The packet reports what was actually compared; when nothing comparable
+    was extracted it says so instead of claiming a match.
+    """
+    base_checkpoints = ["verify_arc_identity", "review_pre_arc_exception_history"]
+    arc_fields = (
+        {field.field_name: field.value for field in state.arc_document.fields}
+        if state.arc_document is not None
+        else {}
+    )
+    matches: list[str] = []
+    mismatches: list[str] = []
+    for field_name, onboarding_value in (
+        ("full_name", state.applicant.full_name),
+        ("birth_date", state.applicant.birth_date),
+    ):
+        arc_value = arc_fields.get(field_name)
+        if not arc_value or not onboarding_value:
+            continue
+        if _normalized_identity(arc_value) == _normalized_identity(onboarding_value):
+            matches.append(field_name)
+        else:
+            mismatches.append(
+                f"{field_name}: ARC '{arc_value}' differs from onboarding '{onboarding_value}'"
+            )
+
+    if mismatches:
+        return (
+            "ARC identity fields do not fully match the onboarding record: "
+            + "; ".join(mismatches),
+            ["resolve_arc_identity_mismatch", *base_checkpoints],
+        )
+    if matches:
+        return (
+            "ARC identity fields ("
+            + ", ".join(matches)
+            + ") match the onboarding record; officer conversion decision required.",
+            base_checkpoints,
+        )
+    return (
+        "No comparable identity fields were extracted from the ARC document; "
+        "the officer must verify the ARC against the onboarding record manually.",
+        base_checkpoints,
+    )
+
+
+def _normalized_identity(value: str) -> str:
+    return " ".join(value.strip().lower().split())
 
 
 def wait_for_conversion_decision(payload: dict[str, Any]) -> dict[str, Any]:

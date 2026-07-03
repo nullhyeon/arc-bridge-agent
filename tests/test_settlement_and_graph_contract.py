@@ -14,7 +14,9 @@ from arc_bridge_agent.schemas import (
     DocumentType,
     ExceptionDecision,
     ExceptionReviewDecision,
+    ExtractedField,
     OfficerReviewSummaryDraft,
+    ParsedDocument,
     PlaybookStatus,
     RecoveryActionDraft,
     RouteKey,
@@ -243,6 +245,57 @@ def test_wait_nodes_only_fabricate_decisions_when_demo_flag_is_set(tmp_path: Pat
         {**base_payload, "demo_auto_decisions": True, "pending_conversion_decision": real_decision}
     )
     assert preserved["pending_conversion_decision"] == real_decision
+
+
+def test_conversion_packet_reports_actual_arc_comparison(tmp_path: Path):
+    applicant = ApplicantSummary(
+        full_name="Zhang Wei",
+        birth_date="2001-03-15",
+        self_declared_purpose="study",
+    )
+
+    def payload_for(arc_fields: dict[str, str]):
+        state = CaseState(
+            case_id="case-arc-compare",
+            applicant=applicant,
+            arc_document=ParsedDocument(
+                document_id="arc-1",
+                document_type=DocumentType.ARC,
+                fields=[
+                    ExtractedField(
+                        document_id="arc-1",
+                        document_type=DocumentType.ARC,
+                        field_name=field_name,
+                        value=value,
+                        confidence=0.9,
+                        evidence_ref=f"arc-1:{field_name}",
+                    )
+                    for field_name, value in arc_fields.items()
+                ],
+                raw_text_ref="parser:arc-1",
+            ),
+        )
+        return {
+            "state": state.model_dump(mode="json"),
+            "playbook_id": "student",
+            "audit_logger": JsonlAuditLogger(tmp_path / "audit.jsonl"),
+        }
+
+    matched = NODE_HANDLERS["create_conversion_packet"](
+        payload_for({"full_name": "ZHANG WEI", "birth_date": "2001-03-15"})
+    )
+    matched_packet = CaseState.model_validate(matched["state"]).conversion_packet
+    assert "match the onboarding record" in matched_packet.comparison_result
+    assert "full_name" in matched_packet.comparison_result
+
+    mismatched = NODE_HANDLERS["create_conversion_packet"](payload_for({"full_name": "LI MING"}))
+    mismatched_packet = CaseState.model_validate(mismatched["state"]).conversion_packet
+    assert "do not fully match" in mismatched_packet.comparison_result
+    assert "resolve_arc_identity_mismatch" in mismatched_packet.officer_checkpoints
+
+    empty = NODE_HANDLERS["create_conversion_packet"](payload_for({}))
+    empty_packet = CaseState.model_validate(empty["state"]).conversion_packet
+    assert "No comparable identity fields" in empty_packet.comparison_result
 
 
 def test_transaction_status_uses_exception_review_decision(tmp_path: Path):
