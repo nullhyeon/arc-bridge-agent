@@ -1291,7 +1291,7 @@ def test_banking_deposit_success_updates_balance_and_records_normal_review(tmp_p
     assert fetched["balance"] == 5_000_000
 
 
-def test_banking_salary_payer_mismatch_deposit_marks_agent_review_required(tmp_path: Path):
+def test_banking_salary_payer_mismatch_deposit_is_held_for_officer_review(tmp_path: Path):
     client = client_for(tmp_path)
     case = create_api_case(client, "foreign_worker")
     account = create_limited_account(client, case["case_id"])
@@ -1309,11 +1309,85 @@ def test_banking_salary_payer_mismatch_deposit_marks_agent_review_required(tmp_p
 
     assert response.status_code == 201
     body = response.json()
-    assert body["status"] == "SUCCESS"
+    assert body["status"] == "PENDING_REVIEW"
     assert body["agent_review_status"] == "REVIEW_REQUIRED"
-    assert body["balance_after"] == 2_700_000
+    assert body["balance_after"] == 0
     assert "SALARY_PAYER_MISMATCH" in body["sandbox_reason_codes"]
     assert "SALARY_PAYER_MISMATCH" in body["agent_result_json"]["risk_signals"]
+    gate = body["agent_result_json"]["gate"]
+    assert gate["gate_type"] == "transaction_exception_review"
+    assert gate["status"] == "pending"
+
+    # The held deposit must not credit the balance before officer review.
+    assert client.get(f"/banking/accounts/{account['account_id']}").json()["balance"] == 0
+
+
+def test_banking_officer_approval_credits_pending_deposit(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "foreign_worker")
+    account = create_limited_account(client, case["case_id"])
+    held = client.post(
+        f"/banking/accounts/{account['account_id']}/deposits",
+        json={
+            "amount": 2_700_000,
+            "currency": "KRW",
+            "purpose_id": "salary_receipt",
+            "payer_name": "Unknown Payroll Services",
+            "expected_payer_name": "JB Mobility",
+        },
+    ).json()
+    gate = held["agent_result_json"]["gate"]
+
+    decision = client.post(
+        f"/cases/{case['case_id']}/gates/{gate['gate_id']}/decisions",
+        json={
+            "decision": ExceptionDecision.APPROVE_EXCEPTION.value,
+            "officer_notes": "Payroll agency relationship confirmed with the employer.",
+        },
+    )
+
+    assert decision.status_code == 200
+    account_after = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert account_after["balance"] == 2_700_000
+    transactions = client.get(f"/banking/accounts/{account['account_id']}/transactions").json()
+    resolved = next(tx for tx in transactions if tx["transaction_id"] == held["transaction_id"])
+    assert resolved["status"] == "SUCCESS"
+    assert resolved["agent_review_status"] == "APPROVED_BY_OFFICER"
+    assert resolved["balance_after"] == 2_700_000
+
+
+def test_banking_officer_rejection_fails_pending_deposit_without_crediting(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = create_api_case(client, "foreign_worker")
+    account = create_limited_account(client, case["case_id"])
+    held = client.post(
+        f"/banking/accounts/{account['account_id']}/deposits",
+        json={
+            "amount": 2_700_000,
+            "currency": "KRW",
+            "purpose_id": "salary_receipt",
+            "payer_name": "Unknown Payroll Services",
+            "expected_payer_name": "JB Mobility",
+        },
+    ).json()
+    gate = held["agent_result_json"]["gate"]
+
+    decision = client.post(
+        f"/cases/{case['case_id']}/gates/{gate['gate_id']}/decisions",
+        json={
+            "decision": ExceptionDecision.REJECT_TRANSACTION.value,
+            "officer_notes": "Payer could not be linked to the employer.",
+        },
+    )
+
+    assert decision.status_code == 200
+    account_after = client.get(f"/banking/accounts/{account['account_id']}").json()
+    assert account_after["balance"] == 0
+    transactions = client.get(f"/banking/accounts/{account['account_id']}/transactions").json()
+    rejected = next(tx for tx in transactions if tx["transaction_id"] == held["transaction_id"])
+    assert rejected["status"] == "FAILED"
+    assert rejected["agent_review_status"] == "REJECTED_BY_OFFICER"
+    assert rejected["balance_after"] == 0
 
 
 def test_banking_normal_tuition_transfer_succeeds_and_deducts_balance(tmp_path: Path):

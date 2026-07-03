@@ -567,11 +567,15 @@ class ArcBridgeRepository:
 
             agent_result = dict(transaction.agent_result_json or {})
             agent_result["officer_decision"] = decision_payload
+            is_deposit = transaction.transaction_type == "DEPOSIT"
             transaction.balance_before = account.balance
             if approved:
-                if account.balance < transaction.amount:
-                    raise ValueError("insufficient_funds")
-                account.balance -= transaction.amount
+                if is_deposit:
+                    account.balance += transaction.amount
+                else:
+                    if account.balance < transaction.amount:
+                        raise ValueError("insufficient_funds")
+                    account.balance -= transaction.amount
                 account.updated_at = utc_now()
                 transaction.status = "SUCCESS"
                 transaction.agent_review_status = "APPROVED_BY_OFFICER"

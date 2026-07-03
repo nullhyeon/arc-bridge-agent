@@ -145,7 +145,9 @@ class MockBankingService:
             purpose_id=purpose_id,
             counterparty_name=payer_name,
             expected_counterparty_name=expected_payer_name,
-            sandbox_result=TransactionSandboxResult.SUCCESS,
+            sandbox_result=TransactionSandboxResult.PENDING_REVIEW
+            if reason_codes
+            else TransactionSandboxResult.SUCCESS,
             sandbox_reason_codes=reason_codes,
             evidence_document_types=self._default_evidence_for_deposit(playbook, purpose_id),
         )
@@ -154,14 +156,37 @@ class MockBankingService:
             event=event,
             purpose_id=purpose_id,
         )
+        is_normal = RouteKey(result.default_route) == RouteKey.TRANSACTION_NORMAL
+        policy_assessment = None
+        if not is_normal:
+            policy_assessment = self._transaction_policy_assessment(
+                case_record=case_record,
+                playbook=playbook,
+                event=event,
+                result=result,
+            )
         agent_result = self._agent_result_json(
             result=result,
             playbook=playbook,
             case_id=account.case_id,
+            policy_assessment=policy_assessment,
         )
-        review_status = AGENT_REVIEW_REQUIRED if result.risk_signals else AGENT_REVIEW_NORMAL
         balance_before = account.balance
-        balance_after = balance_before + amount
+        balance_after = balance_before + amount if is_normal else balance_before
+        status = BANKING_SUCCESS if is_normal else BANKING_PENDING_REVIEW
+        review_status = AGENT_REVIEW_NORMAL if is_normal else AGENT_REVIEW_REQUIRED
+
+        # A risky deposit is held for officer review like a risky transfer:
+        # the balance stays untouched until the exception gate is resolved.
+        if not is_normal:
+            gate = self._create_transaction_exception_gate(
+                case_record=case_record,
+                event=event,
+                result=result,
+                policy_assessment=policy_assessment,
+            )
+            agent_result["gate"] = gate
+
         transaction = self.repository.create_banking_transaction(
             transaction_id=transaction_id,
             account_id=account.account_id,
@@ -172,21 +197,22 @@ class MockBankingService:
             currency=currency,
             counterparty_name=payer_name,
             expected_counterparty_name=expected_payer_name,
-            status=BANKING_SUCCESS,
+            status=status,
             agent_review_status=review_status,
             balance_before=balance_before,
             balance_after=balance_after,
-            sandbox_result=BANKING_SUCCESS,
+            sandbox_result=status,
             sandbox_reason_codes=reason_codes,
             event_json=event.model_dump(mode="json"),
             agent_result_json=agent_result,
-            update_account_balance=True,
+            update_account_balance=is_normal,
         )
-        self._append_agent_transaction(
-            case_record=case_record,
-            event=event,
-            result=result,
-        )
+        if is_normal:
+            self._append_agent_transaction(
+                case_record=case_record,
+                event=event,
+                result=result,
+            )
         publish_banking_updated(
             self.realtime_event_broker,
             case_id=account.case_id,
