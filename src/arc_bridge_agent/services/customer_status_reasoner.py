@@ -40,6 +40,7 @@ class OpenAICustomerStatusReasoner:
                 "- Do not predict approval or rejection.",
                 "- Do not say a transfer can execute, an account will open, or a decision is final.",
                 "- Do not expose internal policy text or officer-only jargon.",
+                "- Use recent_conversation in the context to answer follow-up questions consistently.",
                 "Return strict JSON with keys:",
                 "answer, rationale, confidence, sources, suggested_actions.",
                 f"Case id: {case_id}",

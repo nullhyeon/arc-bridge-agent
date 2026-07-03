@@ -121,6 +121,27 @@ class FakeCustomerReasoningClient:
         }
 
 
+class RecordingCustomerReasoningClient(FakeCustomerReasoningClient):
+    def __init__(self):
+        self.contexts: list[dict[str, Any]] = []
+
+    def generate_customer_status_answer(
+        self,
+        *,
+        case_id: str,
+        question: str,
+        context: dict[str, Any],
+        retrieved_refs: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        self.contexts.append(context)
+        return super().generate_customer_status_answer(
+            case_id=case_id,
+            question=question,
+            context=context,
+            retrieved_refs=retrieved_refs,
+        )
+
+
 class UnsafeCustomerReasoningClient(FakeCustomerReasoningClient):
     def generate_customer_status_answer(
         self,
@@ -205,6 +226,28 @@ def test_customer_chat_explains_current_gate_and_persists_history(tmp_path: Path
     history = client.get(f"/chat/customer/{case_id}/messages")
     assert history.status_code == 200
     assert history.json()["messages"][0]["answer"] == body["answer"]
+
+
+def test_customer_chat_passes_recent_conversation_to_the_reasoner(tmp_path: Path):
+    reasoner = RecordingCustomerReasoningClient()
+    client = client_for_chat(tmp_path, reasoning_client=reasoner)
+    case_id = create_student_case_waiting_for_officer(client)
+
+    first = client.post(
+        f"/chat/customer/{case_id}/messages",
+        json={"message": "왜 심사 대기인가요?"},
+    )
+    assert first.status_code == 200
+    follow_up = client.post(
+        f"/chat/customer/{case_id}/messages",
+        json={"message": "그럼 제가 뭘 준비하면 되나요?"},
+    )
+    assert follow_up.status_code == 200
+
+    assert reasoner.contexts[0]["recent_conversation"] == []
+    history = reasoner.contexts[1]["recent_conversation"]
+    assert history[-1]["question"] == "왜 심사 대기인가요?"
+    assert history[-1]["answer"] == first.json()["answer"]
 
 
 def test_customer_chat_rejects_unknown_case(tmp_path: Path):

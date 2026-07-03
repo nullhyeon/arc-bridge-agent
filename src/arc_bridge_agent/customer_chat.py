@@ -52,6 +52,7 @@ class CustomerStatusContext(BaseModel):
     submitted_documents: list[str] = Field(default_factory=list)
     pending_gate: dict[str, str] | None = None
     latest_transaction: dict[str, str | int | None] | None = None
+    recent_conversation: list[dict[str, str]] = Field(default_factory=list)
 
 
 class CustomerStatusAnswerDraft(BaseModel):

@@ -17,6 +17,11 @@ from arc_bridge_agent.services.customer_status_reasoner import OpenAICustomerSta
 from arc_bridge_agent.services.customer_support_retriever import CustomerSupportRetriever
 
 
+# How many prior exchanges accompany a new question so the reasoner can
+# resolve follow-ups ("what about that second item?") in context.
+RECENT_CONVERSATION_LIMIT = 6
+
+
 class CustomerStatusChatService:
     def __init__(
         self,
@@ -115,6 +120,12 @@ class CustomerStatusChatService:
                 if latest_transaction
                 else None
             ),
+            recent_conversation=[
+                {"question": exchange.question, "answer": exchange.answer}
+                for exchange in self.chat_repository.recent_messages(
+                    case_id, limit=RECENT_CONVERSATION_LIMIT
+                )
+            ],
         )
 
     def _reasoner(self) -> CustomerStatusReasoner:

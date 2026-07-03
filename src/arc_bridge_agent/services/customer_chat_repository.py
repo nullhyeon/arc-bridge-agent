@@ -43,6 +43,19 @@ class CustomerChatRepository:
             ).scalars()
             return [self._message_response(row) for row in rows]
 
+    def recent_messages(self, case_id: str, *, limit: int) -> list[CustomerChatResponse]:
+        with self.session_factory() as session:
+            rows = session.execute(
+                select(CustomerChatMessageRecord)
+                .where(CustomerChatMessageRecord.case_id == case_id)
+                .order_by(
+                    CustomerChatMessageRecord.created_at.desc(),
+                    CustomerChatMessageRecord.message_id.desc(),
+                )
+                .limit(limit)
+            ).scalars()
+            return [self._message_response(row) for row in reversed(list(rows))]
+
     def latest_banking_transaction(self, case_id: str) -> BankingTransactionRecord | None:
         with self.session_factory() as session:
             return session.execute(
