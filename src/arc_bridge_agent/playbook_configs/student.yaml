@@ -40,6 +40,7 @@ settlement_mode:
         max: 7000000
         currency: KRW
       required_evidence: [tuition_invoice, admission_letter]
+      daily_limit_override: 5000000
       allowed_payees:
         source: linked_evidence
         fields: [tuition_invoice.payee_name, admission_letter.school_name]

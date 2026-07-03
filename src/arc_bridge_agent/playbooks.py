@@ -73,6 +73,7 @@ def _build_transaction_purpose(purpose: str, payload: dict[str, Any]) -> Transac
         ),
         required_evidence=[_document_type(value) for value in payload.get("required_evidence", [])],
         allowed_payees=payload.get("allowed_payees", {}),
+        daily_limit_override=payload.get("daily_limit_override"),
         risk_signals=payload.get("risk_signals", []),
         recovery_actions=payload.get("recovery_actions", []),
         human_gate_triggers=payload.get("human_gate_triggers", []),

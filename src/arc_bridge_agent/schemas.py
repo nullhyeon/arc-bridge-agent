@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, model_validator
 
 
 class DocumentType(str, Enum):
@@ -207,6 +207,9 @@ class TransactionPurposeConfig(BaseModel):
     risk_signals: list[str] = Field(default_factory=list)
     recovery_actions: list[str] = Field(default_factory=list)
     human_gate_triggers: list[str] = Field(default_factory=list)
+    # Raises the per-transfer limit above the account's daily limit for this
+    # purpose (e.g. tuition invoices routinely exceed the base limit).
+    daily_limit_override: int | None = None
 
 
 class SettlementModeConfig(BaseModel):
@@ -353,7 +356,11 @@ class OfficerDecisionRecord(BaseModel):
 class LimitedAccountState(BaseModel):
     account_id: str
     status: str
-    weekly_limit: int
+    # Renamed from weekly_limit: the value has always been the daily
+    # transfer limit. The alias keeps legacy snapshots loadable.
+    daily_transfer_limit: int = Field(
+        validation_alias=AliasChoices("daily_transfer_limit", "weekly_limit"),
+    )
 
 
 class SettlementTimelineItem(BaseModel):

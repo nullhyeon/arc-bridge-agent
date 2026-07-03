@@ -81,7 +81,7 @@ class MockBankingService:
         state.limited_account = LimitedAccountState(
             account_id=account.account_id,
             status=account.status,
-            weekly_limit=account.daily_transfer_limit,
+            daily_transfer_limit=account.daily_transfer_limit,
         )
         state.onboarding_status = OnboardingStatus.LIMITED_ACCOUNT_ACTIVE
         self.repository.update_case_progress(
@@ -493,8 +493,10 @@ class MockBankingService:
         purpose_id: str | None,
         account: BankingAccountRecord,
     ) -> int:
-        if playbook_id == "student" and purpose_id == "tuition":
-            return max(account.daily_transfer_limit, 5_000_000)
+        if purpose_id is not None:
+            purpose = load_playbook(playbook_id).transaction_purposes.get(purpose_id)
+            if purpose is not None and purpose.daily_limit_override is not None:
+                return max(account.daily_transfer_limit, purpose.daily_limit_override)
         return account.daily_transfer_limit
 
     def _agent_result_json(

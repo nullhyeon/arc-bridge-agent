@@ -439,11 +439,11 @@ def _issue_limited_account(payload: dict[str, Any], state) -> LimitedAccountStat
         return LimitedAccountState(
             account_id=f"limited-{uuid4().hex[:8]}",
             status="ACTIVE_MOCK",
-            weekly_limit=3_000_000,
+            daily_transfer_limit=3_000_000,
         )
     account = repository.create_banking_account(case_id=state.case_id)
     return LimitedAccountState(
         account_id=account.account_id,
         status=account.status,
-        weekly_limit=account.daily_transfer_limit,
+        daily_transfer_limit=account.daily_transfer_limit,
     )
