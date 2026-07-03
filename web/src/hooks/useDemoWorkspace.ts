@@ -38,20 +38,7 @@ type DemoApi = Pick<
 
 export type ViewMode = 'customer' | 'officer';
 
-export interface DemoProgressDurations {
-  parseMs: number;
-  agentMs: number;
-}
-
-const DEFAULT_PROGRESS_DURATIONS: DemoProgressDurations = {
-  parseMs: 10_000,
-  agentMs: 5_000,
-};
-
-export function useDemoWorkspace(
-  api: DemoApi = new ArcBridgeApi(),
-  progressDurations: DemoProgressDurations = DEFAULT_PROGRESS_DURATIONS,
-) {
+export function useDemoWorkspace(api: DemoApi = new ArcBridgeApi()) {
   const [playbookId, setPlaybookId] = useState<PlaybookId>('student');
   const [caseDetail, setCaseDetail] = useState<CaseDetailResponse>();
   const [currentGate, setCurrentGate] = useState<GateResponse>();
@@ -121,13 +108,10 @@ export function useDemoWorkspace(
   async function uploadInitialDocuments(inputs: DocumentUploadInput[]) {
     if (!caseDetail) return;
     await runAction('Parsing documents', async () => {
-      const upload = await waitAtLeast(
-        api.uploadDocumentBatch(caseDetail.case_id, inputs),
-        progressDurations.parseMs,
-      );
+      const upload = await api.uploadDocumentBatch(caseDetail.case_id, inputs);
       setDocuments(upload.documents);
       setProgressLabel('Running agent');
-      const run = await waitAtLeast(api.runCase(caseDetail.case_id), progressDurations.agentMs);
+      const run = await api.runCase(caseDetail.case_id);
       await refreshCase(caseDetail.case_id);
       handleRun(run);
     });
@@ -309,17 +293,3 @@ function isGateResponse(value: unknown): value is GateResponse {
   );
 }
 
-async function waitAtLeast<T>(promise: Promise<T>, durationMs: number): Promise<T> {
-  if (durationMs <= 0) {
-    return promise;
-  }
-
-  const [result] = await Promise.all([promise, delay(durationMs)]);
-  return result;
-}
-
-function delay(durationMs: number) {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, durationMs);
-  });
-}

@@ -1,10 +1,9 @@
 import type { OfficerTaskItem } from '../api/types';
 
-export type OfficerQueueTab = 'pending' | 'hold' | 'completed';
+export type OfficerQueueTab = 'pending' | 'completed';
 
 export interface OfficerTaskCounts {
   readonly completed: number;
-  readonly hold: number;
   readonly pending: number;
 }
 
@@ -27,7 +26,7 @@ export function OfficerTaskQueue({
   taskCounts: OfficerTaskCounts;
   tasks: readonly OfficerTaskItem[];
 }) {
-  const visibleTasks = activeTab === 'hold' ? [] : tasks;
+  const visibleTasks = tasks;
 
   return (
     <section className="officer-inbox">
@@ -44,13 +43,11 @@ export function OfficerTaskQueue({
 
       <div className="officer-tabs" role="tablist" aria-label="담당자 업무 상태">
         <TabButton count={taskCounts.pending} label="신규" active={activeTab === 'pending'} onClick={() => onSelectTab('pending')} />
-        <TabButton label="보류" active={activeTab === 'hold'} onClick={() => onSelectTab('hold')} />
         <TabButton count={taskCounts.completed} label="완료" active={activeTab === 'completed'} onClick={() => onSelectTab('completed')} />
       </div>
 
       <div className="officer-queue-metrics" aria-label="업무 요약">
         <Metric label="신규 업무" value={taskCounts.pending} />
-        <Metric label="보류 업무" value={taskCounts.hold} />
         <Metric label="완료 업무" value={taskCounts.completed} />
       </div>
 
@@ -141,11 +138,6 @@ function emptyStateCopy(activeTab: OfficerQueueTab) {
       return {
         title: '완료된 업무가 없습니다.',
         description: '승인, 보완 요청, 거절 처리 후 완료 로그가 이곳에 쌓입니다.',
-      };
-    case 'hold':
-      return {
-        title: '보류 0건',
-        description: '현재 보류 필터에 표시할 업무가 없습니다. 신규 업무는 실시간 알림으로 도착합니다.',
       };
     case 'pending':
       return {

@@ -44,10 +44,20 @@ export function OfficerInboxRoute() {
     <main className="officer-console-shell">
       <aside className="officer-console-nav" aria-label="담당자 업무 메뉴">
         <strong>JB</strong>
-        <button className="is-active" type="button">심사 업무</button>
-        <button type="button">업무 목록</button>
-        <button type="button">보류함</button>
-        <button type="button">완료함</button>
+        <button
+          className={activeTab === 'pending' ? 'is-active' : undefined}
+          type="button"
+          onClick={() => selectTab('pending')}
+        >
+          심사 업무
+        </button>
+        <button
+          className={activeTab === 'completed' ? 'is-active' : undefined}
+          type="button"
+          onClick={() => selectTab('completed')}
+        >
+          완료함
+        </button>
       </aside>
       <OfficerTaskQueue
         activeTab={activeTab}
@@ -210,7 +220,7 @@ function reviewPacketFindingIds(caseState: Record<string, unknown> | undefined):
 }
 
 function normalizeOfficerTab(value: string | null): OfficerTab {
-  if (value === 'completed' || value === 'hold') return value;
+  if (value === 'completed') return value;
   return 'pending';
 }
 
@@ -221,8 +231,6 @@ function tasksForOfficerTab(
   switch (activeTab) {
     case 'completed':
       return tasks.filter((task) => task.status === 'completed');
-    case 'hold':
-      return [];
     case 'pending':
       return tasks.filter((task) => task.status === 'pending');
     default:
@@ -242,7 +250,7 @@ function countOfficerTasks(tasks: readonly OfficerTaskItem[]): OfficerTaskCounts
     }
   }
 
-  return { completed, hold: 0, pending };
+  return { completed, pending };
 }
 
 function assertNever(value: never): never {

@@ -1,19 +1,13 @@
 import {
   BadgeDollarSign,
-  Bell,
   Building2,
   CalendarDays,
-  CheckCircle2,
   ClipboardList,
   FileText,
-  Inbox,
   Landmark,
-  Search,
-  Settings,
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import type { GateResponse, OfficerTaskItem, UploadedDocumentResponse } from '../api/types';
 import {
   type OfficerItemIcon,
@@ -137,30 +131,18 @@ function countEvidenceStatuses(rows: readonly ReviewEvidenceRow[]) {
 }
 
 function OfficerSidebar() {
+  // Only functioning destinations belong here; decorative menu items that
+  // did nothing when clicked were removed.
   return (
     <aside className="officer-sidebar" aria-label="담당자 업무 메뉴">
       <Landmark className="officer-sidebar-logo" size={31} aria-hidden="true" />
       <nav>
-        <SidebarItem active icon={<ClipboardList size={19} aria-hidden="true" />} label="심사 업무" />
-        <SidebarItem icon={<FileText size={19} aria-hidden="true" />} label="업무 목록" />
-        <SidebarItem icon={<Inbox size={19} aria-hidden="true" />} label="보류함" />
-        <SidebarItem icon={<CheckCircle2 size={19} aria-hidden="true" />} label="완료함" />
-        <SidebarItem icon={<ShieldCheck size={19} aria-hidden="true" />} label="정책 관리" />
-        <SidebarItem icon={<Search size={19} aria-hidden="true" />} label="자료 조회" />
-        <SidebarItem icon={<UserRound size={19} aria-hidden="true" />} label="고객 검색" />
-        <SidebarItem icon={<Bell size={19} aria-hidden="true" />} label="알림" />
-        <SidebarItem icon={<Settings size={19} aria-hidden="true" />} label="설정" />
+        <button className="is-active" type="button">
+          <ClipboardList size={19} aria-hidden="true" />
+          <span>심사 업무</span>
+        </button>
       </nav>
     </aside>
-  );
-}
-
-function SidebarItem({ active = false, icon, label }: { active?: boolean; icon: ReactNode; label: string }) {
-  return (
-    <button className={active ? 'is-active' : undefined} type="button">
-      {icon}
-      <span>{label}</span>
-    </button>
   );
 }
 

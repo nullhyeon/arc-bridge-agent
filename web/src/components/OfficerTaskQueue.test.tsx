@@ -24,7 +24,7 @@ describe('OfficerTaskQueue', () => {
         onOpenTask={vi.fn()}
         onRefresh={vi.fn()}
         onSelectTab={vi.fn()}
-        taskCounts={{ pending: 13, hold: 0, completed: 49 }}
+        taskCounts={{ pending: 13, completed: 49 }}
         tasks={[pendingTask]}
       />,
     );
@@ -43,7 +43,7 @@ describe('OfficerTaskQueue', () => {
         onOpenTask={vi.fn()}
         onRefresh={vi.fn()}
         onSelectTab={vi.fn()}
-        taskCounts={{ pending: 13, hold: 0, completed: 49 }}
+        taskCounts={{ pending: 13, completed: 49 }}
         tasks={[completedTask]}
       />,
     );

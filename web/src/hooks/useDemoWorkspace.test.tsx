@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+﻿import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useDemoWorkspace } from './useDemoWorkspace';
 
@@ -52,7 +52,7 @@ describe('useDemoWorkspace', () => {
       listTransactions: vi.fn().mockResolvedValue([]),
     };
 
-    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
 
     await act(async () => {
       await result.current.createCase();
@@ -199,7 +199,7 @@ describe('useDemoWorkspace', () => {
       listTransactions: vi.fn().mockResolvedValue([]),
     };
 
-    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
 
     act(() => {
       result.current.setAccount({
@@ -279,7 +279,7 @@ describe('useDemoWorkspace', () => {
       listTransactions: vi.fn().mockResolvedValue([]),
     };
 
-    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
 
     act(() => {
       result.current.setAccount({
@@ -464,7 +464,7 @@ describe('useDemoWorkspace error handling', () => {
       documentDownloadUrl: vi.fn(),
     };
 
-    const { result } = renderHook(() => useDemoWorkspace(api as never, { parseMs: 0, agentMs: 0 }));
+    const { result } = renderHook(() => useDemoWorkspace(api as never));
 
     let summary: unknown = 'sentinel';
     await act(async () => {
