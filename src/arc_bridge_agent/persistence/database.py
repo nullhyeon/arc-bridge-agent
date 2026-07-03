@@ -39,6 +39,9 @@ def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
+    # expire_on_commit=False keeps loaded attributes readable after the
+    # repository's session closes; repositories return ORM objects whose
+    # already-loaded columns outlive the session (no lazy loads after it).
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

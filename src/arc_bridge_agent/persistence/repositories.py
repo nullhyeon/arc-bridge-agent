@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
@@ -75,7 +75,7 @@ class ArcBridgeRepository:
             record = session.get(CaseRecord, case_id)
             if record is None:
                 raise KeyError(case_id)
-            return _detach(record)
+            return record
 
     def update_case_progress(
         self,
@@ -138,7 +138,7 @@ class ArcBridgeRepository:
                 run_status=run_status,
             )
             session.commit()
-            return _detach(snapshot)
+            return snapshot
 
     def _add_snapshot(
         self,
@@ -186,7 +186,7 @@ class ArcBridgeRepository:
             ).scalar_one_or_none()
             if snapshot is None:
                 raise KeyError(case_id)
-            return _detach(snapshot)
+            return snapshot
 
     def get_case_state(self, case_id: str) -> CaseState:
         return CaseState.model_validate(self.latest_snapshot(case_id).state_json)
@@ -198,7 +198,7 @@ class ArcBridgeRepository:
                 .where(CaseSnapshotRecord.case_id == case_id)
                 .order_by(CaseSnapshotRecord.snapshot_id)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def save_document(
         self,
@@ -233,7 +233,7 @@ class ArcBridgeRepository:
                 existing.file_path = file_path
                 existing.file_hash = file_hash
             session.commit()
-            return _detach(existing)
+            return existing
 
     def save_documents(
         self,
@@ -258,7 +258,7 @@ class ArcBridgeRepository:
                 existing.file_hash = item.get("file_hash")
                 records.append(existing)
             session.commit()
-            return [_detach(record) for record in records]
+            return [record for record in records]
 
     def list_documents(self, case_id: str) -> list[DocumentRecord]:
         with self.session_factory() as session:
@@ -267,7 +267,7 @@ class ArcBridgeRepository:
                 .where(DocumentRecord.case_id == case_id)
                 .order_by(DocumentRecord.created_at, DocumentRecord.document_id)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def create_gate(
         self,
@@ -282,7 +282,7 @@ class ArcBridgeRepository:
         with self.session_factory() as session:
             pending = self._pending_gate_in_session(session, case_id)
             if pending is not None:
-                return _detach(pending)
+                return pending
             gate = HumanGateTaskRecord(
                 gate_id=f"gate-{uuid4().hex[:8]}",
                 case_id=case_id,
@@ -303,20 +303,20 @@ class ArcBridgeRepository:
                 pending = self._pending_gate_in_session(session, case_id)
                 if pending is None:
                     raise
-                return _detach(pending)
-            return _detach(gate)
+                return pending
+            return gate
 
     def get_gate(self, gate_id: str) -> HumanGateTaskRecord:
         with self.session_factory() as session:
             gate = session.get(HumanGateTaskRecord, gate_id)
             if gate is None:
                 raise KeyError(gate_id)
-            return _detach(gate)
+            return gate
 
     def pending_gate(self, *, case_id: str) -> HumanGateTaskRecord | None:
         with self.session_factory() as session:
             gate = self._pending_gate_in_session(session, case_id)
-            return _detach(gate) if gate is not None else None
+            return gate if gate is not None else None
 
     def _pending_gate_in_session(self, session: Session, case_id: str) -> HumanGateTaskRecord | None:
         return session.execute(
@@ -336,7 +336,7 @@ class ArcBridgeRepository:
                 .where(HumanGateTaskRecord.case_id == case_id)
                 .order_by(HumanGateTaskRecord.created_at)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def list_human_gate_tasks(self, *, statuses: set[str] | None = None) -> list[HumanGateTaskRecord]:
         with self.session_factory() as session:
@@ -346,7 +346,7 @@ class ArcBridgeRepository:
             rows = session.execute(
                 query.order_by(HumanGateTaskRecord.created_at.desc(), HumanGateTaskRecord.gate_id)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def resolve_gate(self, *, gate_id: str, decision_payload: dict[str, Any]) -> HumanGateTaskRecord:
         with self.session_factory() as session:
@@ -359,7 +359,7 @@ class ArcBridgeRepository:
             gate.decision_payload_json = decision_payload
             gate.resolved_at = utc_now()
             session.commit()
-            return _detach(gate)
+            return gate
 
     def reopen_gate(self, *, gate_id: str) -> HumanGateTaskRecord:
         """Reverts a resolved gate to pending after a failed resume run.
@@ -372,14 +372,14 @@ class ArcBridgeRepository:
             if gate is None:
                 raise KeyError(gate_id)
             if gate.status == "pending":
-                return _detach(gate)
+                return gate
             if self._pending_gate_in_session(session, gate.case_id) is not None:
-                return _detach(gate)
+                return gate
             gate.status = "pending"
             gate.decision_payload_json = None
             gate.resolved_at = None
             session.commit()
-            return _detach(gate)
+            return gate
 
     def save_audit_event(self, event: AuditEvent) -> AuditEventRecord:
         with self.session_factory() as session:
@@ -394,7 +394,7 @@ class ArcBridgeRepository:
             )
             session.add(record)
             session.commit()
-            return _detach(record)
+            return record
 
     def list_audit_events(self, case_id: str) -> list[AuditEventRecord]:
         with self.session_factory() as session:
@@ -403,7 +403,7 @@ class ArcBridgeRepository:
                 .where(AuditEventRecord.case_id == case_id)
                 .order_by(AuditEventRecord.created_at)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def record_transactions_from_state(self, state: CaseState) -> None:
         with self.session_factory() as session:
@@ -435,7 +435,7 @@ class ArcBridgeRepository:
                 .where(TransactionRecord.case_id == case_id)
                 .order_by(TransactionRecord.created_at)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def create_banking_account(
         self,
@@ -458,7 +458,7 @@ class ArcBridgeRepository:
             )
             session.add(account)
             session.commit()
-            return _detach(account)
+            return account
 
     def upgrade_banking_account_to_standard(self, account_id: str) -> BankingAccountRecord:
         with self.session_factory() as session:
@@ -468,14 +468,14 @@ class ArcBridgeRepository:
             account.account_type = "standard"
             account.updated_at = utc_now()
             session.commit()
-            return _detach(account)
+            return account
 
     def get_banking_account(self, account_id: str) -> BankingAccountRecord:
         with self.session_factory() as session:
             account = session.get(BankingAccountRecord, account_id)
             if account is None:
                 raise KeyError(account_id)
-            return _detach(account)
+            return account
 
     def create_banking_transaction(
         self,
@@ -531,7 +531,7 @@ class ArcBridgeRepository:
                 account.balance = balance_after
                 account.updated_at = utc_now()
             session.commit()
-            return _detach(record)
+            return record
 
     def list_banking_transactions(self, account_id: str) -> list[BankingTransactionRecord]:
         with self.session_factory() as session:
@@ -540,7 +540,7 @@ class ArcBridgeRepository:
                 .where(BankingTransactionRecord.account_id == account_id)
                 .order_by(BankingTransactionRecord.created_at, BankingTransactionRecord.transaction_id)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def find_banking_transaction_by_gate_packet_id(
         self,
@@ -559,7 +559,7 @@ class ArcBridgeRepository:
                 .limit(1)
             ).scalar_one_or_none()
             if transaction is not None:
-                return _detach(transaction)
+                return transaction
             # Legacy rows predate the gate_packet_id column; fall back to the
             # packet id embedded in the stored agent result.
             rows = session.execute(
@@ -570,7 +570,7 @@ class ArcBridgeRepository:
             for row in rows:
                 gate = (row.agent_result_json or {}).get("gate", {})
                 if gate.get("source_packet_id") == packet_id:
-                    return _detach(row)
+                    return row
         return None
 
     def resolve_banking_pending_transaction(
@@ -614,7 +614,7 @@ class ArcBridgeRepository:
             transaction.agent_result_json = agent_result
             transaction.updated_at = utc_now()
             session.commit()
-            return _detach(transaction)
+            return transaction
 
     def save_policy_document(self, document: PolicyDocument) -> PolicyDocumentRecord:
         with self.session_factory() as session:
@@ -634,21 +634,21 @@ class ArcBridgeRepository:
             record.metadata_json = document.metadata
             record.updated_at = utc_now()
             session.commit()
-            return _detach(record)
+            return record
 
     def get_policy_document(self, policy_id: str) -> PolicyDocumentRecord:
         with self.session_factory() as session:
             record = session.get(PolicyDocumentRecord, policy_id)
             if record is None:
                 raise KeyError(policy_id)
-            return _detach(record)
+            return record
 
     def list_policy_documents(self) -> list[PolicyDocumentRecord]:
         with self.session_factory() as session:
             rows = session.execute(
                 select(PolicyDocumentRecord).order_by(PolicyDocumentRecord.policy_id)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def replace_policy_chunks(self, *, policy_id: str, chunks: list[dict[str, Any]]) -> list[PolicyChunkRecord]:
         with self.session_factory() as session:
@@ -671,7 +671,7 @@ class ArcBridgeRepository:
                 session.add(record)
                 records.append(record)
             session.commit()
-            return [_detach(record) for record in records]
+            return [record for record in records]
 
     def list_policy_chunks(self, policy_id: str | None = None) -> list[PolicyChunkRecord]:
         with self.session_factory() as session:
@@ -681,7 +681,7 @@ class ArcBridgeRepository:
             rows = session.execute(
                 statement.order_by(PolicyChunkRecord.policy_id, PolicyChunkRecord.section)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def save_policy_retrieval_log(self, result: PolicyRetrievalResult) -> PolicyRetrievalLogRecord:
         with self.session_factory() as session:
@@ -698,7 +698,7 @@ class ArcBridgeRepository:
             )
             session.add(record)
             session.commit()
-            return _detach(record)
+            return record
 
     def list_policy_retrieval_logs(self, case_id: str) -> list[PolicyRetrievalLogRecord]:
         with self.session_factory() as session:
@@ -707,7 +707,7 @@ class ArcBridgeRepository:
                 .where(PolicyRetrievalLogRecord.case_id == case_id)
                 .order_by(PolicyRetrievalLogRecord.created_at)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
     def save_policy_assessment(self, assessment: PolicyGroundedAssessment) -> PolicyAssessmentRecord:
         with self.session_factory() as session:
@@ -726,7 +726,7 @@ class ArcBridgeRepository:
             )
             session.add(record)
             session.commit()
-            return _detach(record)
+            return record
 
     def list_policy_assessments(self, case_id: str) -> list[PolicyAssessmentRecord]:
         with self.session_factory() as session:
@@ -735,7 +735,7 @@ class ArcBridgeRepository:
                 .where(PolicyAssessmentRecord.case_id == case_id)
                 .order_by(PolicyAssessmentRecord.created_at)
             ).scalars()
-            return [_detach(row) for row in rows]
+            return [row for row in rows]
 
 
 class SqliteAuditLogger:
@@ -777,7 +777,3 @@ def _json_value(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
     return value
-
-
-def _detach(record: Any) -> Any:
-    return record
