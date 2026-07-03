@@ -190,12 +190,15 @@ class WorkflowRunner:
                 node = next_node
         except Exception:
             failed_state = case(payload)
+            # Record the failed node as next_node (current_node == next_node
+            # marks a failure) so a retry resumes there instead of replaying
+            # nodes that already committed their side effects.
             self.repository.update_case_progress(
                 state=failed_state,
                 playbook_id=playbook_id,
                 run_status="failed",
                 current_node=node,
-                next_node=None,
+                next_node=node,
                 payload_json=self._payload_json(payload),
             )
             raise

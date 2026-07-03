@@ -8,7 +8,7 @@ from sqlalchemy import inspect, text
 from arc_bridge_agent.api.app import create_app
 from arc_bridge_agent.api.routes.events import officer_event_stream
 from arc_bridge_agent.persistence.database import create_database_engine, initialize_database
-from arc_bridge_agent.persistence.models import DocumentRecord
+from arc_bridge_agent.persistence.models import Base, DocumentRecord
 from arc_bridge_agent.sample_cases import sample_applicant, sample_documents
 from arc_bridge_agent.schemas import (
     CaseState,
@@ -699,6 +699,28 @@ def test_initialize_database_adds_document_original_filename_column_repeatedly(t
 
     columns = {column["name"] for column in inspect(engine).get_columns("documents")}
     assert "original_filename" in columns
+
+
+def test_initialize_database_tolerates_legacy_duplicate_pending_gates(tmp_path: Path):
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'legacy_gates.sqlite3'}")
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        for gate_id in ("gate-legacy-1", "gate-legacy-2"):
+            connection.execute(
+                text(
+                    "INSERT INTO human_gate_tasks "
+                    "(gate_id, case_id, gate_type, status, source_node, resume_node, summary, created_at) "
+                    "VALUES (:gate_id, 'case-legacy', 'onboarding_officer_decision', 'pending', "
+                    "'wait_for_officer_decision', 'apply_officer_decision', 'duplicate pending gate', "
+                    "CURRENT_TIMESTAMP)"
+                ),
+                {"gate_id": gate_id},
+            )
+
+    initialize_database(engine)
+
+    indexes = {index["name"] for index in inspect(engine).get_indexes("human_gate_tasks")}
+    assert "uq_human_gate_tasks_pending_case" not in indexes
 
 
 def test_uploaded_documents_can_drive_workflow_run(tmp_path: Path):
@@ -1594,7 +1616,78 @@ def test_failed_gate_resume_reopens_gate_for_retry(tmp_path: Path):
     reopened = next(gate for gate in gates if gate["gate_id"] == gate_id)
     assert reopened["status"] == "pending"
     assert reopened["decision_payload_json"] is None
-    assert client.get(f"/cases/{case_id}").json()["run_status"] == "failed"
+    detail = client.get(f"/cases/{case_id}").json()
+    assert detail["run_status"] == "failed"
+    # A failed resume records the failed node so a retry restarts there
+    # instead of replaying nodes that already committed.
+    assert detail["current_node"] == detail["next_node"] == "generate_recovery_action"
+
+
+class FlakyRecoveryReasoningClient(FakeReasoningClient):
+    def __init__(self):
+        self.failures_remaining = 1
+
+    def generate_recovery_explanation(self, *, case_id, risk_signals, actions, playbook):
+        if self.failures_remaining > 0:
+            self.failures_remaining -= 1
+            raise RuntimeError("llm unavailable")
+        return super().generate_recovery_explanation(
+            case_id=case_id,
+            risk_signals=risk_signals,
+            actions=actions,
+            playbook=playbook,
+        )
+
+
+def test_reopened_gate_retry_resumes_from_failed_node_without_replaying(tmp_path: Path):
+    import pytest
+
+    database_url = f"sqlite:///{tmp_path / 'arc_bridge_api.sqlite3'}"
+    app = create_app(
+        database_url=database_url,
+        reasoning_client=FlakyRecoveryReasoningClient(),
+        document_parser=FakeDocumentParser(),
+        upload_storage_root=tmp_path / "storage" / "uploads",
+    )
+    client = TestClient(app)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+    decision_body = {
+        "decision_type": OfficerDecision.APPROVED_LIMITED_ACCOUNT.value,
+        "decision_reason": "Officer confirmed the review packet.",
+    }
+
+    with pytest.raises(RuntimeError):
+        client.post(f"/cases/{case_id}/gates/{gate_id}/decisions", json=decision_body)
+
+    failed_state = client.get(f"/cases/{case_id}").json()["state"]
+    account_id_after_failure = failed_state["limited_account"]["account_id"]
+    events_after_failure = len(failed_state["transaction_events"])
+
+    # Running the case while the reopened gate is pending must not restart
+    # the workflow from the beginning.
+    blocked_run = client.post(f"/cases/{case_id}/run").json()
+    assert blocked_run["gate"]["gate_id"] == gate_id
+    blocked_state = client.get(f"/cases/{case_id}").json()["state"]
+    assert blocked_state["limited_account"]["account_id"] == account_id_after_failure
+
+    retry = client.post(f"/cases/{case_id}/gates/{gate_id}/decisions", json=decision_body)
+    assert retry.status_code == 200
+
+    detail = client.get(f"/cases/{case_id}").json()
+    state = detail["state"]
+    # The retry resumed at the failed node: the mock limited account was not
+    # re-issued and the committed transaction events were not appended again.
+    assert state["limited_account"]["account_id"] == account_id_after_failure
+    assert len(state["transaction_events"]) == events_after_failure
+    resolved = next(
+        gate
+        for gate in client.get(f"/cases/{case_id}/gates").json()
+        if gate["gate_id"] == gate_id
+    )
+    assert resolved["status"] == "resolved"
 
 
 def test_case_never_holds_two_pending_gates(tmp_path: Path):

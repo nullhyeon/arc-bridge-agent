@@ -346,8 +346,12 @@ class AgentService:
     def run_case(self, *, case_id: str) -> dict[str, Any]:
         with self.case_locks.hold(case_id):
             record = self.repository.get_case_record(case_id)
-            if record.run_status == "waiting_human":
-                gate = self.repository.pending_gate(case_id=case_id)
+            gate = self.repository.pending_gate(case_id=case_id)
+            # A pending gate blocks the run even when run_status is "failed"
+            # (a reopened gate after a failed resume); resolving the gate is
+            # the only way forward, otherwise the workflow would restart and
+            # replay nodes that already committed.
+            if record.run_status == "waiting_human" or gate is not None:
                 state = self.repository.get_case_state(case_id)
                 return {
                     "case_id": case_id,
@@ -384,6 +388,7 @@ class AgentService:
             gate = self.repository.get_gate(gate_id)
             if gate.case_id != case_id:
                 raise KeyError(gate_id)
+            record = self.repository.get_case_record(case_id)
             state = self.repository.get_case_state(case_id)
             normalized_decision, payload_key = self._decision_for_gate(
                 gate_type=gate.gate_type,
@@ -395,12 +400,22 @@ class AgentService:
                 gate_id=gate_id,
                 decision_payload=normalized_decision,
             )
+            # A failed resume records the failed node as both current_node
+            # and next_node; a retry of the reopened gate restarts there so
+            # nodes that already committed side effects are not replayed.
+            start_node = resolved_gate.resume_node
+            if (
+                record.run_status == "failed"
+                and record.next_node is not None
+                and record.next_node == record.current_node
+            ):
+                start_node = record.next_node
             runner = self._runner()
             try:
                 result = runner.run_until_gate_or_done(
                     case_id=case_id,
-                    playbook_id=self.repository.get_case_record(case_id).playbook_id,
-                    start_node=resolved_gate.resume_node,
+                    playbook_id=record.playbook_id,
+                    start_node=start_node,
                     decision_payload_key=payload_key,
                     decision_payload=normalized_decision,
                     stop_before_nodes=self._interactive_stop_before_nodes(gate.gate_type, mode),
