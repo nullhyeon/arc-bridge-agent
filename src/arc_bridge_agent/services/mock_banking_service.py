@@ -60,6 +60,10 @@ class MockBankingService:
         self.case_locks = case_locks or CaseLockRegistry()
 
     def create_limited_account(self, *, case_id: str) -> dict[str, Any]:
+        with self.case_locks.hold(case_id):
+            return self._create_limited_account_locked(case_id=case_id)
+
+    def _create_limited_account_locked(self, *, case_id: str) -> dict[str, Any]:
         case_record = self.repository.get_case_record(case_id)
         account = self.repository.create_banking_account(
             case_id=case_id,
