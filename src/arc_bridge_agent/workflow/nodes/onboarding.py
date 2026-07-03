@@ -369,11 +369,15 @@ def _policy_embedding_client(payload: dict[str, Any]) -> Any:
 def wait_for_officer_decision(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     state.onboarding_status = OnboardingStatus.OFFICER_DECISION_PENDING
-    payload["pending_officer_decision"] = OfficerDecisionRecord(
-        decision_type=OfficerDecision.APPROVED_LIMITED_ACCOUNT,
-        decision_reason="Demo officer approved limited-account sandbox activation after review.",
-        reviewed_findings=[finding.finding_id for finding in state.validation_findings],
-    ).model_dump(mode="json")
+    # Only the CLI demo plays the officer, and only when no real decision is
+    # present. The API runtime stops at the gate before this node, so a
+    # decision made by an actual officer is never fabricated or overwritten.
+    if payload.get("demo_auto_decisions") and "pending_officer_decision" not in payload:
+        payload["pending_officer_decision"] = OfficerDecisionRecord(
+            decision_type=OfficerDecision.APPROVED_LIMITED_ACCOUNT,
+            decision_reason="Demo officer approved limited-account sandbox activation after review.",
+            reviewed_findings=[finding.finding_id for finding in state.validation_findings],
+        ).model_dump(mode="json")
     return save(payload, state)
 
 

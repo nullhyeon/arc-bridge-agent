@@ -255,7 +255,7 @@ def create_exception_review_packet(
         policy_assessment=policy_assessment,
     )
     state.exception_review_packets.append(packet)
-    if include_demo_decision:
+    if include_demo_decision and "pending_exception_decision" not in payload:
         payload["pending_exception_decision"] = ExceptionReviewDecision(
             decision_id=f"exception-decision-{uuid4().hex[:8]}",
             case_id=state.case_id,
@@ -275,7 +275,12 @@ def create_exception_review_packet(
 
 
 def wait_for_exception_review(payload: dict[str, Any]) -> dict[str, Any]:
-    return create_exception_review_packet(payload, include_demo_decision=True)
+    # The demo decision only exists in the CLI flow; the API runtime stops
+    # at the gate before this node and a real officer decides.
+    return create_exception_review_packet(
+        payload,
+        include_demo_decision=bool(payload.get("demo_auto_decisions")),
+    )
 
 
 def apply_exception_decision(payload: dict[str, Any]) -> dict[str, Any]:

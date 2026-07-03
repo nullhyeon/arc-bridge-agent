@@ -9,98 +9,35 @@ from langgraph.graph import END, StateGraph
 from arc_bridge_agent.audit import JsonlAuditLogger
 from arc_bridge_agent.config import AppConfig
 from arc_bridge_agent.sample_cases import sample_applicant
-from arc_bridge_agent.schemas import CaseState, RouteKey
+from arc_bridge_agent.schemas import CaseState
 from arc_bridge_agent.workflow.registry import CONTRACT_NODE_NAMES, NODE_HANDLERS
-from arc_bridge_agent.workflow.routes import (
-    conversion_route_key,
-    exception_route_key,
-    officer_route_key,
-    validation_route_key,
+from arc_bridge_agent.workflow.transitions import (
+    CONDITIONAL_NEXT,
+    ENTRY_NODE,
+    UNCONDITIONAL_NEXT,
 )
 
 
 def build_onboarding_graph():
+    # The graph is generated from the same transition tables the service
+    # WorkflowRunner walks, so the CLI demo cannot drift from the API path.
     graph = StateGraph(dict)
     for node_name in CONTRACT_NODE_NAMES:
         graph.add_node(node_name, NODE_HANDLERS[node_name])
 
-    graph.set_entry_point("initialize_case")
-    graph.add_edge("initialize_case", "record_consent")
-    graph.add_edge("record_consent", "select_playbook_candidate")
-    graph.add_edge("select_playbook_candidate", "load_playbook_requirements")
-    graph.add_edge("load_playbook_requirements", "request_required_documents")
-    graph.add_edge("request_required_documents", "receive_documents")
-    graph.add_edge("receive_documents", "parse_documents")
-    graph.add_edge("parse_documents", "validate_documents")
-    graph.add_edge("validate_documents", "route_after_validation")
-    graph.add_conditional_edges(
-        "route_after_validation",
-        validation_route_key,
-        {
-            RouteKey.SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-            RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_policy_context",
-            RouteKey.MANUAL_REVIEW_REQUIRED.value: "manual_review",
-            RouteKey.REVIEW_READY.value: "retrieve_policy_context",
-        },
-    )
-    graph.add_edge("generate_supplement_request", "receive_supplement_documents")
-    graph.add_edge("receive_supplement_documents", "retrieve_policy_context")
-    graph.add_edge("retrieve_policy_context", "create_policy_grounded_assessment")
-    graph.add_edge("create_policy_grounded_assessment", "create_review_packet")
-    graph.add_edge("create_review_packet", "wait_for_officer_decision")
-    graph.add_edge("wait_for_officer_decision", "apply_officer_decision")
-    graph.add_conditional_edges(
-        "apply_officer_decision",
-        officer_route_key,
-        {
-            RouteKey.REQUEST_SUPPLEMENT.value: "generate_supplement_request",
-            RouteKey.MANUAL_REVIEW.value: "manual_review",
-            RouteKey.REJECTED.value: "reject_case",
-            RouteKey.APPROVED_LIMITED_ACCOUNT.value: "activate_limited_account_mock",
-        },
-    )
-    graph.add_edge("manual_review", END)
-    graph.add_edge("reject_case", END)
-    graph.add_edge("activate_limited_account_mock", "enter_settlement_mode")
-    graph.add_edge("enter_settlement_mode", "create_settlement_plan")
-    graph.add_edge("create_settlement_plan", "register_transaction_purposes")
-    graph.add_edge("register_transaction_purposes", "create_settlement_timeline")
-    graph.add_edge("create_settlement_timeline", "receive_transaction_event")
-    graph.add_edge("receive_transaction_event", "check_transaction_evidence")
-    graph.add_edge("check_transaction_evidence", "classify_transaction_exception")
-    graph.add_edge("classify_transaction_exception", "generate_recovery_action")
-    graph.add_edge("generate_recovery_action", "route_after_exception")
-    graph.add_conditional_edges(
-        "route_after_exception",
-        exception_route_key,
-        {
-            RouteKey.TRANSACTION_NORMAL.value: "update_transaction_status",
-            RouteKey.USER_SUPPLEMENT_REQUIRED.value: "update_transaction_status",
-            RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
-            RouteKey.MANUAL_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
-        },
-    )
-    graph.add_edge("retrieve_transaction_policy_context", "create_transaction_policy_assessment")
-    graph.add_edge("create_transaction_policy_assessment", "wait_for_exception_review")
-    graph.add_edge("wait_for_exception_review", "apply_exception_decision")
-    graph.add_edge("apply_exception_decision", "update_transaction_status")
-    graph.add_edge("update_transaction_status", "receive_arc_document")
-    graph.add_edge("receive_arc_document", "parse_arc_document")
-    graph.add_edge("parse_arc_document", "create_conversion_packet")
-    graph.add_edge("create_conversion_packet", "wait_for_conversion_decision")
-    graph.add_edge("wait_for_conversion_decision", "apply_conversion_decision")
-    graph.add_conditional_edges(
-        "apply_conversion_decision",
-        conversion_route_key,
-        {
-            RouteKey.CONVERSION_APPROVED.value: "complete_case",
-            RouteKey.CONVERSION_SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-            RouteKey.CONVERSION_MANUAL_REVIEW.value: "manual_review",
-            RouteKey.CONVERSION_REJECTED.value: "reject_case",
-        },
-    )
-    graph.add_edge("complete_case", END)
+    graph.set_entry_point(ENTRY_NODE)
+    for node_name, next_node in UNCONDITIONAL_NEXT.items():
+        graph.add_edge(node_name, END if next_node is None else next_node)
+    for node_name, (payload_key, next_by_route) in CONDITIONAL_NEXT.items():
+        graph.add_conditional_edges(node_name, _payload_route_reader(payload_key), dict(next_by_route))
     return graph.compile()
+
+
+def _payload_route_reader(payload_key: str):
+    def read_route(payload: dict[str, Any]) -> str:
+        return payload[payload_key]
+
+    return read_route
 
 
 def run_demo_case(
@@ -125,6 +62,9 @@ def run_demo_case(
         "config": config,
         "reasoning_client": reasoning_client,
         "banking_fixture_id": banking_fixture_id,
+        # The CLI demo has no officer console, so it explicitly opts into
+        # demo decisions at the human gates. The API runtime never sets this.
+        "demo_auto_decisions": True,
     }
     result = build_onboarding_graph().invoke(payload)
     return CaseState.model_validate(result["state"])

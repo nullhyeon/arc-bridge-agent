@@ -48,10 +48,6 @@ def missing_required_document_types(state: CaseState) -> list[DocumentType]:
     return list(dict.fromkeys(document_types))
 
 
-def validation_route_key(payload: dict[str, Any]) -> str:
-    return payload["validation_route"]
-
-
 def route_for_officer_decision(decision: OfficerDecisionRecord) -> RouteKey:
     return {
         OfficerDecision.REQUEST_SUPPLEMENT: RouteKey.REQUEST_SUPPLEMENT,
@@ -59,14 +55,6 @@ def route_for_officer_decision(decision: OfficerDecisionRecord) -> RouteKey:
         OfficerDecision.REJECTED: RouteKey.REJECTED,
         OfficerDecision.APPROVED_LIMITED_ACCOUNT: RouteKey.APPROVED_LIMITED_ACCOUNT,
     }[decision.decision_type]
-
-
-def officer_route_key(payload: dict[str, Any]) -> str:
-    return payload["officer_route"]
-
-
-def exception_route_key(payload: dict[str, Any]) -> str:
-    return payload["exception_route"]
 
 
 def route_for_conversion_decision(decision: ConversionDecisionRecord) -> RouteKey:
@@ -90,8 +78,4 @@ def route_after_exception_decision(
         ExceptionDecision.MANUAL_REVIEW: RouteKey.MANUAL_REVIEW_REQUIRED,
         ExceptionDecision.REJECT_TRANSACTION: RouteKey.MANUAL_REVIEW_REQUIRED,
     }[decision.decision]
-
-
-def conversion_route_key(payload: dict[str, Any]) -> str:
-    return payload["conversion_route"]
 

@@ -63,12 +63,14 @@ def create_conversion_packet(payload: dict[str, Any]) -> dict[str, Any]:
 
 def wait_for_conversion_decision(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
-    payload["pending_conversion_decision"] = ConversionDecisionRecord(
-        decision_id=f"conversion-decision-{uuid4().hex[:8]}",
-        case_id=state.case_id,
-        decision=ConversionDecision.APPROVED_CONVERSION,
-        decision_reason="Demo officer approved ARC conversion after packet review.",
-    ).model_dump(mode="json")
+    # Only the CLI demo plays the officer, and never over a real decision.
+    if payload.get("demo_auto_decisions") and "pending_conversion_decision" not in payload:
+        payload["pending_conversion_decision"] = ConversionDecisionRecord(
+            decision_id=f"conversion-decision-{uuid4().hex[:8]}",
+            case_id=state.case_id,
+            decision=ConversionDecision.APPROVED_CONVERSION,
+            decision_reason="Demo officer approved ARC conversion after packet review.",
+        ).model_dump(mode="json")
     return save(payload, state)
 
 

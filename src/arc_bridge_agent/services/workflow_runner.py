@@ -9,78 +9,13 @@ from arc_bridge_agent.persistence.repositories import (
     SqliteAuditLogger,
     record_to_dict,
 )
-from arc_bridge_agent.schemas import CaseState, OnboardingStatus, RouteKey
+from arc_bridge_agent.schemas import CaseState, OnboardingStatus
 from arc_bridge_agent.services.realtime import RealtimePublisher, publish_officer_task_created
 from arc_bridge_agent.workflow.context import case, save
 from arc_bridge_agent.workflow.nodes.settlement import create_exception_review_packet
 from arc_bridge_agent.workflow.registry import NODE_HANDLERS
+from arc_bridge_agent.workflow.transitions import CONDITIONAL_NEXT, UNCONDITIONAL_NEXT
 
-
-UNCONDITIONAL_NEXT: dict[str, str | None] = {
-    "initialize_case": "record_consent",
-    "record_consent": "select_playbook_candidate",
-    "select_playbook_candidate": "load_playbook_requirements",
-    "load_playbook_requirements": "request_required_documents",
-    "request_required_documents": "receive_documents",
-    "receive_documents": "parse_documents",
-    "parse_documents": "validate_documents",
-    "validate_documents": "route_after_validation",
-    "generate_supplement_request": "receive_supplement_documents",
-    "receive_supplement_documents": "retrieve_policy_context",
-    "retrieve_policy_context": "create_policy_grounded_assessment",
-    "create_policy_grounded_assessment": "create_review_packet",
-    "create_review_packet": "wait_for_officer_decision",
-    "wait_for_officer_decision": "apply_officer_decision",
-    "manual_review": None,
-    "reject_case": None,
-    "activate_limited_account_mock": "enter_settlement_mode",
-    "enter_settlement_mode": "create_settlement_plan",
-    "create_settlement_plan": "register_transaction_purposes",
-    "register_transaction_purposes": "create_settlement_timeline",
-    "create_settlement_timeline": "receive_transaction_event",
-    "receive_transaction_event": "check_transaction_evidence",
-    "check_transaction_evidence": "classify_transaction_exception",
-    "classify_transaction_exception": "generate_recovery_action",
-    "generate_recovery_action": "route_after_exception",
-    "retrieve_transaction_policy_context": "create_transaction_policy_assessment",
-    "create_transaction_policy_assessment": "wait_for_exception_review",
-    "wait_for_exception_review": "apply_exception_decision",
-    "apply_exception_decision": "update_transaction_status",
-    "update_transaction_status": "receive_arc_document",
-    "receive_arc_document": "parse_arc_document",
-    "parse_arc_document": "create_conversion_packet",
-    "create_conversion_packet": "wait_for_conversion_decision",
-    "wait_for_conversion_decision": "apply_conversion_decision",
-    "complete_case": None,
-}
-
-VALIDATION_NEXT = {
-    RouteKey.SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-    RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_policy_context",
-    RouteKey.MANUAL_REVIEW_REQUIRED.value: "manual_review",
-    RouteKey.REVIEW_READY.value: "retrieve_policy_context",
-}
-
-OFFICER_NEXT = {
-    RouteKey.REQUEST_SUPPLEMENT.value: "generate_supplement_request",
-    RouteKey.MANUAL_REVIEW.value: "manual_review",
-    RouteKey.REJECTED.value: "reject_case",
-    RouteKey.APPROVED_LIMITED_ACCOUNT.value: "activate_limited_account_mock",
-}
-
-EXCEPTION_NEXT = {
-    RouteKey.TRANSACTION_NORMAL.value: "update_transaction_status",
-    RouteKey.USER_SUPPLEMENT_REQUIRED.value: "update_transaction_status",
-    RouteKey.OFFICER_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
-    RouteKey.MANUAL_REVIEW_REQUIRED.value: "retrieve_transaction_policy_context",
-}
-
-CONVERSION_NEXT = {
-    RouteKey.CONVERSION_APPROVED.value: "complete_case",
-    RouteKey.CONVERSION_SUPPLEMENT_REQUIRED.value: "generate_supplement_request",
-    RouteKey.CONVERSION_MANUAL_REVIEW.value: "manual_review",
-    RouteKey.CONVERSION_REJECTED.value: "reject_case",
-}
 
 GATE_SPECS = {
     "wait_for_officer_decision": {
@@ -314,14 +249,10 @@ class WorkflowRunner:
         )
 
     def _next_node(self, node: str, payload: dict[str, Any]) -> str | None:
-        if node == "route_after_validation":
-            return VALIDATION_NEXT[payload["validation_route"]]
-        if node == "apply_officer_decision":
-            return OFFICER_NEXT[payload["officer_route"]]
-        if node == "route_after_exception":
-            return EXCEPTION_NEXT[payload["exception_route"]]
-        if node == "apply_conversion_decision":
-            return CONVERSION_NEXT[payload["conversion_route"]]
+        conditional = CONDITIONAL_NEXT.get(node)
+        if conditional is not None:
+            payload_key, next_by_route = conditional
+            return next_by_route[payload[payload_key]]
         return UNCONDITIONAL_NEXT[node]
 
     def _run_status_for_state(self, state: CaseState, next_node: str | None) -> str:

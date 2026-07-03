@@ -220,6 +220,31 @@ def test_human_gate_nodes_reject_missing_decisions(tmp_path: Path):
         NODE_HANDLERS["complete_case"](payload.copy())
 
 
+def test_wait_nodes_only_fabricate_decisions_when_demo_flag_is_set(tmp_path: Path):
+    state = CaseState(
+        case_id="case-gate-flag",
+        applicant=ApplicantSummary(full_name="Gate User", self_declared_purpose="study"),
+    )
+    base_payload = {
+        "state": state.model_dump(mode="json"),
+        "playbook_id": "student",
+        "audit_logger": JsonlAuditLogger(tmp_path / "audit.jsonl"),
+    }
+
+    # Without the CLI demo flag the wait nodes must not invent decisions.
+    without_flag = NODE_HANDLERS["wait_for_officer_decision"](base_payload.copy())
+    assert "pending_officer_decision" not in without_flag
+    conversion_without_flag = NODE_HANDLERS["wait_for_conversion_decision"](base_payload.copy())
+    assert "pending_conversion_decision" not in conversion_without_flag
+
+    # With the flag an existing real decision is never overwritten.
+    real_decision = {"decision": "REJECTED", "decision_reason": "officer said no"}
+    preserved = NODE_HANDLERS["wait_for_conversion_decision"](
+        {**base_payload, "demo_auto_decisions": True, "pending_conversion_decision": real_decision}
+    )
+    assert preserved["pending_conversion_decision"] == real_decision
+
+
 def test_transaction_status_uses_exception_review_decision(tmp_path: Path):
     playbook = load_playbook("student")
     plan = SettlementService().create_settlement_plan(case_id="case-exception", playbook=playbook)
