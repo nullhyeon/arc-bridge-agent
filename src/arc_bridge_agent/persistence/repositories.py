@@ -460,6 +460,16 @@ class ArcBridgeRepository:
             session.commit()
             return _detach(account)
 
+    def upgrade_banking_account_to_standard(self, account_id: str) -> BankingAccountRecord:
+        with self.session_factory() as session:
+            account = session.get(BankingAccountRecord, account_id)
+            if account is None:
+                raise KeyError(account_id)
+            account.account_type = "standard"
+            account.updated_at = utc_now()
+            session.commit()
+            return _detach(account)
+
     def get_banking_account(self, account_id: str) -> BankingAccountRecord:
         with self.session_factory() as session:
             account = session.get(BankingAccountRecord, account_id)

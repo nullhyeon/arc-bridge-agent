@@ -114,6 +114,23 @@ def _normalized_identity(value: str) -> str:
     return " ".join(value.strip().lower().split())
 
 
+def _upgrade_account_to_standard(payload: dict[str, Any], state) -> None:
+    # An approved conversion changes the actual banking account type; the UI
+    # reads the account record instead of inferring the tier from case state.
+    repository = payload.get("policy_repository")
+    if (
+        state.limited_account is None
+        or repository is None
+        or not hasattr(repository, "upgrade_banking_account_to_standard")
+    ):
+        return
+    try:
+        repository.upgrade_banking_account_to_standard(state.limited_account.account_id)
+    except KeyError:
+        # The CLI demo's state-only mock account has no banking record.
+        return
+
+
 def wait_for_conversion_decision(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     # Only the CLI demo plays the officer, and never over a real decision.
@@ -149,6 +166,7 @@ def complete_case(payload: dict[str, Any]) -> dict[str, Any]:
     state = case(payload)
     if state.conversion_decision is None:
         raise RuntimeError("Conversion decision is required before completing the case.")
+    _upgrade_account_to_standard(payload, state)
     state.onboarding_status = OnboardingStatus.COMPLETED
     audit(
         payload,

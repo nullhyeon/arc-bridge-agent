@@ -67,11 +67,14 @@ export function useDemoWorkspace(
   const bankingRefreshSeq = useRef(0);
 
   const applicant = playbooks[playbookId].defaultApplicant;
-  const accountStatus: 'none' | 'limited' | 'standard' = caseDetail?.onboarding_status === 'COMPLETED'
-    ? 'standard'
-    : account
-      ? 'limited'
-      : 'none';
+  // The account tier comes from the banking record itself - conversion
+  // upgrades account_type server-side - instead of being inferred from the
+  // onboarding status.
+  const accountStatus: 'none' | 'limited' | 'standard' = account
+    ? account.account_type.toLowerCase() === 'standard'
+      ? 'standard'
+      : 'limited'
+    : 'none';
   const activeStage: JourneyStage = stageFromSnapshot({
     caseId: caseDetail?.case_id,
     gateType: currentGate?.gate_type,

@@ -1028,6 +1028,10 @@ def test_api_workflow_stops_at_each_human_gate_and_completes(tmp_path: Path):
     assert final_state.exception_review_decisions
     assert final_state.conversion_decision is not None
     assert final_state.transaction_events
+    # The approved conversion upgrades the actual banking account.
+    assert final_state.limited_account is not None
+    upgraded = client.get(f"/banking/accounts/{final_state.limited_account.account_id}").json()
+    assert upgraded["account_type"] == "standard"
     transactions = client.app.state.repository.list_transactions(case_id)
     assert len(transactions) == 1
     assert transactions[0].event_json["purpose_id"] == "housing_deposit"
