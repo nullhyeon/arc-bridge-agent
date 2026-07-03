@@ -1,20 +1,22 @@
 import { CheckCircle2, MessageSquareText, XCircle } from 'lucide-react';
 import { useState } from 'react';
 
-type OfficerActionDialog = 'approve' | 'reject' | 'supplement';
+export type OfficerDecisionAction = 'approve' | 'reject' | 'supplement';
 
 export function OfficerReviewActions({
   isBusy,
-  onApprove,
+  canRequestSupplement,
+  onDecide,
   reviewReasons,
   title,
 }: {
   isBusy: boolean;
-  onApprove: () => void;
+  canRequestSupplement: boolean;
+  onDecide: (action: OfficerDecisionAction, notes: string) => void;
   reviewReasons: readonly string[];
   title: string;
 }) {
-  const [dialog, setDialog] = useOfficerActionDialog();
+  const [dialog, setDialog] = useState<OfficerDecisionAction | null>(null);
 
   return (
     <>
@@ -23,10 +25,12 @@ export function OfficerReviewActions({
           <CheckCircle2 size={19} aria-hidden="true" />
           승인
         </button>
-        <button className="secondary-button" disabled={isBusy} type="button" onClick={() => setDialog('supplement')}>
-          <MessageSquareText size={18} aria-hidden="true" />
-          보완 요청
-        </button>
+        {canRequestSupplement ? (
+          <button className="secondary-button" disabled={isBusy} type="button" onClick={() => setDialog('supplement')}>
+            <MessageSquareText size={18} aria-hidden="true" />
+            보완 요청
+          </button>
+        ) : null}
         <button
           className="secondary-button secondary-button--danger"
           disabled={isBusy}
@@ -40,8 +44,11 @@ export function OfficerReviewActions({
       {dialog && (
         <ActionDialog
           dialog={dialog}
-          onApprove={onApprove}
           onClose={() => setDialog(null)}
+          onConfirm={(notes) => {
+            onDecide(dialog, notes);
+            setDialog(null);
+          }}
           reviewReasons={reviewReasons}
           title={title}
         />
@@ -52,24 +59,24 @@ export function OfficerReviewActions({
 
 function ActionDialog({
   dialog,
-  onApprove,
   onClose,
+  onConfirm,
   reviewReasons,
   title,
 }: {
-  dialog: OfficerActionDialog;
-  onApprove: () => void;
+  dialog: OfficerDecisionAction;
   onClose: () => void;
+  onConfirm: (notes: string) => void;
   reviewReasons: readonly string[];
   title: string;
 }) {
+  const [notes, setNotes] = useState('');
   const copy = actionDialogCopy(dialog);
   const consequence = consequenceForTitle(title, dialog);
-
-  function confirmApprove() {
-    onApprove();
-    onClose();
-  }
+  // Approval may fall back to a neutral recorded reason; supplement and
+  // rejection always require the officer's own words.
+  const requiresNotes = dialog !== 'approve';
+  const trimmedNotes = notes.trim();
 
   return (
     <div className="officer-modal-backdrop" role="presentation">
@@ -90,94 +97,84 @@ function ActionDialog({
               <li key={reason}>{reason}</li>
             ))}
           </ul>
-          {dialog !== 'approve' && <SupplementChoices dialog={dialog} />}
+          <label className="officer-modal-notes">
+            <strong>결정 사유{requiresNotes ? ' (필수)' : ' (선택)'}</strong>
+            <textarea
+              placeholder={copy.notesPlaceholder}
+              rows={3}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+            <small>입력한 사유는 감사 기록에 그대로 남습니다.</small>
+          </label>
           <section className="officer-modal-preview">
             <strong>고객 안내 문구 미리보기</strong>
             <p>{copy.customerMessage}</p>
           </section>
-          {dialog !== 'approve' && <p className="officer-modal-note">{copy.note}</p>}
         </div>
         <div className="officer-modal-actions">
           <button className="secondary-button" type="button" onClick={onClose}>
             취소
           </button>
-          {dialog === 'approve' ? (
-            <button className="primary-button" type="button" onClick={confirmApprove}>
-              승인 확정
-            </button>
-          ) : (
-            <button className="secondary-button" type="button" onClick={onClose}>
-              확인
-            </button>
-          )}
+          <button
+            className={dialog === 'reject' ? 'secondary-button secondary-button--danger' : 'primary-button'}
+            disabled={requiresNotes && trimmedNotes === ''}
+            type="button"
+            onClick={() => onConfirm(trimmedNotes)}
+          >
+            {copy.confirmLabel}
+          </button>
         </div>
       </section>
     </div>
   );
 }
 
-function actionDialogCopy(dialog: OfficerActionDialog) {
+function actionDialogCopy(dialog: OfficerDecisionAction) {
   switch (dialog) {
     case 'approve':
       return {
         title: '승인 처리',
-        description: '이 업무를 승인하시겠습니까? 확인되지 않은 항목은 담당자 판단 근거로 기록됩니다.',
+        description: '이 업무를 승인하시겠습니까? 결정 사유는 감사 기록에 남습니다.',
         reasonTitle: '승인 전 확인 항목',
         customerMessage: '담당자 확인이 완료되었습니다. 다음 단계가 자동으로 반영됩니다.',
-        note: '',
+        notesPlaceholder: '미입력 시 "담당자가 심사 패킷을 확인하고 승인했습니다."로 기록됩니다.',
+        confirmLabel: '승인 확정',
       };
     case 'supplement':
       return {
         title: '보완 요청',
-        description: '고객에게 요청할 보완 항목을 확인합니다.',
-        reasonTitle: '보완 요청 후보',
+        description: '고객에게 요청할 보완 내용을 입력해 주세요. 서류가 다시 제출되면 재심사가 진행됩니다.',
+        reasonTitle: '검토 중 확인된 항목',
         customerMessage: '제출 서류 확인을 위해 추가 자료가 필요합니다. 안내된 항목을 확인해 주세요.',
-        note: '보완 요청 발송은 별도 담당자 업무 처리 단계에서 진행됩니다.',
+        notesPlaceholder: '예: 거주 증빙 원본을 다시 제출해 주세요.',
+        confirmLabel: '보완 요청 발송',
       };
     case 'reject':
       return {
         title: '거절 처리',
-        description: '거절 전 주요 사유를 다시 확인합니다.',
-        reasonTitle: '거절 검토 후보',
+        description: '거절 사유를 입력해 주세요. 업무가 종료되고 고객에게 안내됩니다.',
+        reasonTitle: '검토 중 확인된 항목',
         customerMessage: '요청하신 업무를 처리할 수 없습니다. 상세 사유는 담당자 안내를 확인해 주세요.',
-        note: '거절 확정은 별도 담당자 업무 처리 단계에서 진행됩니다.',
+        notesPlaceholder: '거절 사유를 입력해 주세요.',
+        confirmLabel: '거절 확정',
       };
     default:
       return assertNever(dialog);
   }
 }
 
-function SupplementChoices({ dialog }: { dialog: Exclude<OfficerActionDialog, 'approve'> }) {
-  const choices = dialog === 'supplement'
-    ? ['거주증빙 원본 재제출', '임대인 계좌 명의 확인 문서 제출', '수취인 정보 확인']
-    : ['필수 증빙 부족', '수취인 확인 불가', '전환 조건 미충족'];
-
-  return (
-    <fieldset className="officer-modal-checklist">
-      <legend>{dialog === 'supplement' ? '고객에게 요청할 항목' : '거절 사유 후보'}</legend>
-      {choices.map((choice) => (
-        <label key={choice}>
-          <input type="checkbox" />
-          <span>{choice}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function consequenceForTitle(title: string, dialog: OfficerActionDialog) {
-  if (dialog !== 'approve') {
-    return dialog === 'supplement' ? '고객에게 보완 요청 안내가 전달되고 업무는 보류 상태로 유지됩니다.' : '업무가 종료되고 고객에게 처리 불가 안내가 전달됩니다.';
+function consequenceForTitle(title: string, dialog: OfficerDecisionAction) {
+  if (dialog === 'supplement') {
+    return '고객에게 보완 요청이 전달되고, 서류가 다시 제출되면 재심사가 진행됩니다.';
+  }
+  if (dialog === 'reject') {
+    return '업무가 종료되고 고객에게 처리 불가 안내가 전달됩니다.';
   }
 
   if (title.includes('송금')) return '보류 중인 송금 요청이 처리 가능 상태로 전환됩니다.';
   if (title.includes('일반계좌')) return '기존 제한계좌가 일반계좌 전환 완료 상태로 반영됩니다.';
   return '제한계좌 발급 단계가 진행되고 고객 화면에 다음 단계가 표시됩니다.';
-}
-
-function useOfficerActionDialog() {
-  const state = useState<OfficerActionDialog | null>(null);
-  return state;
 }
 
 function assertNever(value: never): never {

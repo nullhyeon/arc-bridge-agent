@@ -27,8 +27,14 @@ describe('OfficerReviewPanel', () => {
       expect(screen.getByRole('button', { name: /정책 근거 후보/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /심사 보조 메모/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '승인' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '보완 요청' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '거절' })).toBeInTheDocument();
+      // Supplement requests are only supported end-to-end for onboarding
+      // gates, so the button must not pretend to exist elsewhere.
+      if (gateType === 'onboarding_officer_decision') {
+        expect(screen.getByRole('button', { name: '보완 요청' })).toBeInTheDocument();
+      } else {
+        expect(screen.queryByRole('button', { name: '보완 요청' })).not.toBeInTheDocument();
+      }
       expect(screen.queryByText('담당자 화면')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('처리 요약')).not.toBeInTheDocument();
       expect(screen.queryByText('Rule Engine')).not.toBeInTheDocument();
@@ -157,7 +163,7 @@ describe('OfficerReviewPanel', () => {
         documents={onboardingDocuments}
         documentDownloadUrl={(document) => `/api/${document.document_id}`}
         isBusy={false}
-        onApprove={vi.fn()}
+        onDecide={vi.fn()}
       />,
     );
 
@@ -172,10 +178,10 @@ describe('OfficerReviewPanel', () => {
     expect(screen.queryByText('RESIDENCE_PROOF_REVIEW')).not.toBeInTheDocument();
   });
 
-  it('confirms approval in a modal before calling the approve handler', async () => {
+  it('confirms approval in a modal and passes the officer notes to the handler', async () => {
     const user = userEvent.setup();
-    const onApprove = vi.fn();
-    renderPanel('onboarding_officer_decision', onboardingDocuments, onApprove);
+    const onDecide = vi.fn();
+    renderPanel('onboarding_officer_decision', onboardingDocuments, onDecide);
 
     await user.click(screen.getByRole('button', { name: '승인' }));
 
@@ -183,35 +189,54 @@ describe('OfficerReviewPanel', () => {
     expect(within(dialog).getByText(/이 업무를 승인하시겠습니까/)).toBeInTheDocument();
     expect(within(dialog).getByText('결정 후 상태 변화')).toBeInTheDocument();
     expect(within(dialog).getByText('고객 안내 문구 미리보기')).toBeInTheDocument();
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(onDecide).not.toHaveBeenCalled();
 
+    await user.type(within(dialog).getByRole('textbox'), '거주 증빙 원본 확인 완료');
     await user.click(within(dialog).getByRole('button', { name: '승인 확정' }));
 
-    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onDecide).toHaveBeenCalledWith('approve', '거주 증빙 원본 확인 완료');
   });
 
-  it('keeps supplement and reject modals as non-approval actions', async () => {
+  it('requires officer notes before a supplement request can be sent', async () => {
     const user = userEvent.setup();
-    const onApprove = vi.fn();
-    renderPanel('transaction_exception_review', onboardingDocuments, onApprove);
+    const onDecide = vi.fn();
+    renderPanel('onboarding_officer_decision', onboardingDocuments, onDecide);
 
     await user.click(screen.getByRole('button', { name: '보완 요청' }));
-    expect(screen.getByRole('dialog', { name: '보완 요청' })).toBeInTheDocument();
-    expect(screen.getByText('고객에게 요청할 항목')).toBeInTheDocument();
-    expect(screen.getByText('고객 안내 문구 미리보기')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '확인' }));
+
+    const dialog = screen.getByRole('dialog', { name: '보완 요청' });
+    const confirm = within(dialog).getByRole('button', { name: '보완 요청 발송' });
+    expect(confirm).toBeDisabled();
+
+    await user.type(within(dialog).getByRole('textbox'), '거주 증빙 원본을 다시 제출해 주세요.');
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+
+    expect(onDecide).toHaveBeenCalledWith('supplement', '거주 증빙 원본을 다시 제출해 주세요.');
+  });
+
+  it('requires officer notes before a rejection is confirmed', async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn();
+    renderPanel('transaction_exception_review', onboardingDocuments, onDecide);
 
     await user.click(screen.getByRole('button', { name: '거절' }));
-    expect(screen.getByRole('dialog', { name: '거절 처리' })).toBeInTheDocument();
-    expect(screen.getByText('거절 사유 후보')).toBeInTheDocument();
-    expect(onApprove).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole('dialog', { name: '거절 처리' });
+    const confirm = within(dialog).getByRole('button', { name: '거절 확정' });
+    expect(confirm).toBeDisabled();
+
+    await user.type(within(dialog).getByRole('textbox'), '임대인 계좌 증빙이 확인되지 않았습니다.');
+    await user.click(confirm);
+
+    expect(onDecide).toHaveBeenCalledWith('reject', '임대인 계좌 증빙이 확인되지 않았습니다.');
   });
 });
 
 function renderPanel(
   gateType: GateType,
   documents: readonly UploadedDocumentResponse[],
-  onApprove = vi.fn(),
+  onDecide = vi.fn(),
 ) {
   return render(
     <OfficerReviewPanel
@@ -219,7 +244,7 @@ function renderPanel(
       documents={documents}
       documentDownloadUrl={(document) => `/api/cases/${document.case_id}/documents/${document.document_id}/download`}
       isBusy={false}
-      onApprove={onApprove}
+      onDecide={onDecide}
     />,
   );
 }

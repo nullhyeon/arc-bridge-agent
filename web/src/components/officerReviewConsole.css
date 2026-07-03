@@ -643,6 +643,26 @@
   align-items: center;
 }
 
+.officer-modal-notes {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.officer-modal-notes textarea {
+  width: 100%;
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  color: #1f2937;
+  resize: vertical;
+}
+
+.officer-modal-notes small {
+  color: #64748b;
+}
+
 .officer-modal-actions {
   display: flex;
   gap: 10px;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArcBridgeApi } from '../api/client';
 import type { GateResponse, OfficerTaskItem } from '../api/types';
+import type { OfficerDecisionAction } from '../components/OfficerReviewActions';
 import { OfficerReviewPanel } from '../components/OfficerReviewPanel';
 import { OfficerTaskQueue, type OfficerQueueTab, type OfficerTaskCounts } from '../components/OfficerTaskQueue';
 import { ToastRegion } from '../components/ToastRegion';
@@ -72,7 +73,7 @@ export function OfficerPacketRoute() {
   const [caseState, setCaseState] = useState<Record<string, unknown>>();
   const [documents, setDocuments] = useState<Awaited<ReturnType<ArcBridgeApi['listDocuments']>>>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isApproving, setIsApproving] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
 
   useEffect(() => {
@@ -112,30 +113,39 @@ export function OfficerPacketRoute() {
     return <Navigate to="/officer" replace />;
   }
 
-  async function approveCurrentGate() {
+  async function decideCurrentGate(action: OfficerDecisionAction, notes: string) {
     if (!caseId || !gate || gate.status.toLowerCase() !== 'pending') return;
-    setIsApproving(true);
-    const approvalReason = approvalReasonFor(officerTask);
+    // The officer's own words are the recorded reason; only an approval may
+    // fall back to a neutral statement of what actually happened.
+    const decisionReason = notes || DEFAULT_APPROVAL_REASON;
+    setIsSubmitting(true);
     try {
       if (gate.gate_type === 'onboarding_officer_decision') {
         await api.submitGateDecision(
           caseId,
           gate.gate_id,
           {
-            decision_type: 'APPROVED_LIMITED_ACCOUNT',
-            decision_reason: approvalReason,
-            reviewed_findings: [],
+            decision_type:
+              action === 'approve'
+                ? 'APPROVED_LIMITED_ACCOUNT'
+                : action === 'supplement'
+                  ? 'REQUEST_SUPPLEMENT'
+                  : 'REJECTED',
+            decision_reason: decisionReason,
+            reviewed_findings: reviewPacketFindingIds(caseState),
           },
           'interactive',
         );
-        await api.createLimitedAccount(caseId);
+        if (action === 'approve') {
+          await api.createLimitedAccount(caseId);
+        }
       } else if (gate.gate_type === 'transaction_exception_review') {
         await api.submitGateDecision(
           caseId,
           gate.gate_id,
           {
-            decision: 'APPROVE_EXCEPTION',
-            officer_notes: approvalReason,
+            decision: action === 'approve' ? 'APPROVE_EXCEPTION' : 'REJECT_TRANSACTION',
+            officer_notes: decisionReason,
           },
           'interactive',
         );
@@ -144,8 +154,8 @@ export function OfficerPacketRoute() {
           caseId,
           gate.gate_id,
           {
-            decision: 'APPROVED_CONVERSION',
-            decision_reason: approvalReason,
+            decision: action === 'approve' ? 'APPROVED_CONVERSION' : 'REJECTED',
+            decision_reason: decisionReason,
           },
           'auto',
         );
@@ -154,11 +164,11 @@ export function OfficerPacketRoute() {
     } catch (error) {
       setErrorMessage(
         error instanceof Error && error.message
-          ? `승인 처리에 실패했습니다: ${error.message}`
-          : '승인 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+          ? `결정 처리에 실패했습니다: ${error.message}`
+          : '결정 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.',
       );
     } finally {
-      setIsApproving(false);
+      setIsSubmitting(false);
     }
   }
 
@@ -177,19 +187,29 @@ export function OfficerPacketRoute() {
           caseState={caseState}
           documents={documents}
           documentDownloadUrl={(document) => api.documentDownloadUrl(document.case_id, document.document_id)}
-          onApprove={approveCurrentGate}
-          isBusy={isApproving || gate.status.toLowerCase() !== 'pending'}
+          onDecide={(action, notes) => void decideCurrentGate(action, notes)}
+          isBusy={isSubmitting || gate.status.toLowerCase() !== 'pending'}
         />
       ) : null}
     </main>
   );
 }
 
-function approvalReasonFor(task: OfficerTaskItem | undefined): string {
-  if (task !== undefined && task.review_reasons.length > 0) {
-    return `담당자 확인 완료: ${task.review_reasons.join(' / ')}`;
-  }
-  return '담당자가 심사 패킷을 확인하고 승인했습니다.';
+const DEFAULT_APPROVAL_REASON = '담당자가 심사 패킷을 확인하고 승인했습니다.';
+
+function reviewPacketFindingIds(caseState: Record<string, unknown> | undefined): string[] {
+  if (caseState === undefined) return [];
+  const packet = caseState.review_packet;
+  if (typeof packet !== 'object' || packet === null) return [];
+  const findings = (packet as Record<string, unknown>).findings;
+  if (!Array.isArray(findings)) return [];
+  return findings
+    .map((finding) =>
+      typeof finding === 'object' && finding !== null
+        ? (finding as Record<string, unknown>).finding_id
+        : undefined,
+    )
+    .filter((findingId): findingId is string => typeof findingId === 'string' && findingId.length > 0);
 }
 
 function normalizeOfficerTab(value: string | null): OfficerTab {

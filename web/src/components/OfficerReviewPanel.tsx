@@ -22,7 +22,7 @@ import {
   resolveOfficerReview,
   reviewStatusLabel,
 } from './officerReviewPresentation';
-import { OfficerReviewActions } from './OfficerReviewActions';
+import { OfficerReviewActions, type OfficerDecisionAction } from './OfficerReviewActions';
 import { OfficerReviewDetails } from './OfficerReviewDetails';
 import { StatusBadge } from './StatusBadge';
 import { SubmittedDocumentList } from './SubmittedDocumentList';
@@ -34,7 +34,7 @@ export function OfficerReviewPanel({
   caseState,
   documents,
   documentDownloadUrl,
-  onApprove,
+  onDecide,
   isBusy,
 }: {
   gate: GateResponse;
@@ -42,7 +42,7 @@ export function OfficerReviewPanel({
   caseState?: Record<string, unknown> | null;
   documents: readonly UploadedDocumentResponse[];
   documentDownloadUrl: (document: UploadedDocumentResponse) => string;
-  onApprove: () => void;
+  onDecide: (action: OfficerDecisionAction, notes: string) => void;
   isBusy: boolean;
 }) {
   const review = resolveOfficerReview({ gate, task, caseState });
@@ -120,7 +120,8 @@ export function OfficerReviewPanel({
       </main>
       <OfficerReviewActions
         isBusy={isBusy}
-        onApprove={onApprove}
+        canRequestSupplement={gate.gate_type === 'onboarding_officer_decision'}
+        onDecide={onDecide}
         reviewReasons={review.decisionReasons}
         title={review.title}
       />
