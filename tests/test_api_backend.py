@@ -1658,6 +1658,63 @@ def test_gate_decision_rejects_client_supplied_decided_by(tmp_path: Path):
     assert resolved["decision_payload_json"]["decided_by"] == "officer-api"
 
 
+def test_officer_supplement_decision_pauses_for_customer_uploads(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision_type": OfficerDecision.REQUEST_SUPPLEMENT.value,
+            "decision_reason": "거주 증빙 원본 확인이 필요합니다.",
+        },
+    )
+
+    assert decision.status_code == 200
+    body = decision.json()
+    # The run pauses before supplement documents are received, so the
+    # customer can actually upload them instead of the demo auto-filling.
+    assert body["run_status"] == "paused"
+    assert body["next_node"] == "receive_supplement_documents"
+    assert body["onboarding_status"] == OnboardingStatus.SUPPLEMENT_REQUIRED.value
+    resolved = next(
+        gate
+        for gate in client.get(f"/cases/{case_id}/gates").json()
+        if gate["gate_id"] == gate_id
+    )
+    assert resolved["status"] == "resolved"
+
+    resumed = client.post(f"/cases/{case_id}/run").json()
+    assert resumed["run_status"] == "waiting_human"
+    assert resumed["gate"]["gate_type"] == "onboarding_officer_decision"
+    assert resumed["gate"]["gate_id"] != gate_id
+
+
+def test_officer_rejection_decision_terminates_case(tmp_path: Path):
+    client = client_for(tmp_path)
+    case = client.post("/demo/cases/student").json()
+    case_id = case["case_id"]
+    run = client.post(f"/cases/{case_id}/run").json()
+    gate_id = run["gate"]["gate_id"]
+
+    decision = client.post(
+        f"/cases/{case_id}/gates/{gate_id}/decisions?mode=interactive",
+        json={
+            "decision_type": OfficerDecision.REJECTED.value,
+            "decision_reason": "제출 서류의 진위를 확인할 수 없습니다.",
+        },
+    )
+
+    assert decision.status_code == 200
+    body = decision.json()
+    assert body["onboarding_status"] == OnboardingStatus.REJECTED.value
+    assert body["run_status"] == "completed"
+    assert body["gate"] is None
+
+
 def test_gate_decision_rejects_unknown_mode(tmp_path: Path):
     client = client_for(tmp_path)
     case = client.post("/demo/cases/student").json()

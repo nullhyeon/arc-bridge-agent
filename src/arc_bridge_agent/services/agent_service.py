@@ -791,7 +791,9 @@ class AgentService:
         if mode != "interactive":
             return set()
         if gate_type == "onboarding_officer_decision":
-            return {"create_settlement_plan"}
+            # A supplement request must pause before the demo auto-fills
+            # supplement documents, so the customer actually uploads them.
+            return {"create_settlement_plan", "receive_supplement_documents"}
         if gate_type == "transaction_exception_review":
             return {"receive_arc_document"}
         return set()
